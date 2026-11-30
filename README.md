@@ -8,19 +8,22 @@ Nifty 500 stocks, then publishes the results to an iPhone web app:
 
 ## What runs each day
 
-1. **Universe:** the Nifty 500 list from NSE.
-2. **Bars:** 5-minute bars for the day from Yahoo (free, unofficial).
-3. **Entries (trader-entry):** opening range 9:15–9:30; BUY on the first 5-minute close above the range
-   high, SHORT on the first close below the range low, between 9:45 AM and 3:15 PM.
-4. **Exit plan (trader-exit):** stop at the range midpoint, target at 2R, out by 3:15 PM.
-5. **What happened:** bar by bar; a bar that touches both stop and target counts as the stop.
-6. **Time machine (trader-timemachine):** 10,000 replays of the rest of the day from the stock's own
-   last 60 days, plus every past day the same setup fired. Uses only data from before the entry.
-7. **Context:** Nifty and India VIX, gap, F&O expiry / RBI / Budget days, 20-day setups (trader-scanner),
-   Yahoo headlines with results/earnings flags (trader-news).
-8. **Simulator:** Rs 10k to 50k at 5x intraday leverage, 0.02% slippage a side, every Indian charge.
-9. **Paper portfolio and track record:** one trade at a time, at most 3 a day, 3% daily loss stop, only
-   setups with a positive time-machine edge, with the market, no results-day stocks. Go-live checklist.
+- **3:40 PM IST (retry 5:10 PM):** the report card for today's picks (right / wrong / not triggered, rupee
+  profit or loss for Rs 10k-50k after Groww charges), the skill's opening-range scan with 10,000
+  time-machine replays per setup (Scanner tab), and **tomorrow's top 10 picks**.
+- **8:15 AM IST:** overnight headlines re-checked for today's picks (prices never change).
+
+### How a pick is made (only from what is known before 9:15)
+
+- BUY above yesterday's high / SHORT below yesterday's low, as a Groww SL order (trigger + limit).
+- Stop: half the average daily range (kept between 0.5% and 2%). Target: 2x the risk. Out by 3:15 PM.
+  Skipped if the stock opens past the limit; cancelled if not filled by 2:30 PM.
+- Ranked by how this exact rule did on the stock over its last ~40 sessions (after costs), plus trend
+  (20-day average, 20-day highs/lows, bull flags from trader-scanner), yesterday's close, Nifty, and news
+  (results/earnings headlines are skipped). Rs 20 crore+ daily turnover.
+- Money: the amount is split equally across the 10 picks at 5x intraday leverage.
+
+Data: Upstox's public NSE candle API (no login); headlines: Google News.
 
 Settings live in `engine/config.py`.
 

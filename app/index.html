@@ -89,8 +89,8 @@ svg text{fill:var(--muted);font-size:10px}
 "use strict";
 // ---------------------------------------------------------------- state
 const AMOUNTS=[10000,20000,30000,40000,50000];
-const C={lev:5,slip:0.02,brkFlat:20,brkPct:0.03,stt:0.025,exch:0.00297,sebi:0.0001,stamp:0.003,gst:18};
-const S={tab:"today",amount:+(store("amount")||10000),day:null,index:null,record:null,docs:{},filter:"all",sort:"time",simSig:null,simLev:5};
+const C={lev:5,slip:0.02,brkFlat:20,brkPct:0.1,brkMin:5,stt:0.025,exch:0.00297,sebi:0.0001,ipft:0.0001,stamp:0.003,gst:18};
+const S={tab:"picks",pday:null,pidx:null,prec:null,pdocs:{},split:true,amount:+(store("amount")||10000),day:null,index:null,record:null,docs:{},filter:"all",sort:"time",simSig:null,simLev:5};
 const $=s=>document.querySelector(s);
 const inr=(x,d=0)=>x==null||isNaN(x)?"–":"₹"+Number(x).toLocaleString("en-IN",{minimumFractionDigits:d,maximumFractionDigits:d});
 const sgn=(x,d=0)=>x==null?"–":(x>0?"+":x<0?"−":"")+inr(Math.abs(x),d);
@@ -105,8 +105,8 @@ function journal(key,val){try{const j=JSON.parse(localStorage.getItem("tg_journa
 async function get(path){const r=await fetch(path+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error(path+" "+r.status);return r.json()}
 
 // ---------------------------------------------------------------- money (same formulas as engine/sim.py)
-function charges(buy,sell){const b=v=>Math.min(C.brkFlat,v*C.brkPct/100);const brk=b(buy)+b(sell),stt=sell*C.stt/100,
-exch=(buy+sell)*C.exch/100,sebi=(buy+sell)*C.sebi/100,stamp=buy*C.stamp/100,gst=(brk+exch+sebi)*C.gst/100;
+function charges(buy,sell){const b=v=>{const x=Math.min(C.brkFlat,v*C.brkPct/100);return x>=C.brkMin?x:Math.min(C.brkMin,v*0.025)};const brk=b(buy)+b(sell),stt=sell*C.stt/100,
+exch=(buy+sell)*C.exch/100,sebi=(buy+sell)*(C.sebi+C.ipft)/100,stamp=buy*C.stamp/100,gst=(brk+exch+sebi)*C.gst/100;
 return{brokerage:brk,stt,exchange:exch,sebi,stamp,gst,total:brk+stt+exch+sebi+stamp+gst}}
 function simTrade(s,amount,lev){const L=s.side==="buy",k=C.slip/100,e=s.entry,x=s.outcome.exit;
 const ef=L?e*(1+k):e*(1-k),xf=L?x*(1-k):x*(1+k),qty=Math.floor(amount*lev/ef);if(qty<1)return null;
@@ -152,13 +152,103 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#3b4350"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
-const TABS=[["today","Today",'<path d="M3 12h4l3-8 4 16 3-8h4"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 19h0"/>'],
-["record","Record",'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5"/>'],["about","Rules",'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>']];
+const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2"/>'],
+["record","Record",'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],["today","Scanner",'<path d="M3 12h4l3-8 4 16 3-8h4"/>'],["about","Rules",'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>']];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){nav();amountsBar();const v=$("#view");const f={today,sim,record,news,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,today,sim:psim,record:precord,news,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function syncDaySelect(){const sel=$("#day");const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
+  const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
+
+// ---------------------------------------------------------------- morning picks
+function pdoc(){return S.pdocs[S.pday]}
+function todayIST(){const d=new Date(Date.now()+5.5*3600e3);return d.toISOString().slice(0,10)}
+function share(p,amount,n){return Math.floor(amount/n*C.lev/p.trigger)}
+function picks(){const d=pdoc();if(!d)return'<div class="empty">The first picks appear after the evening run.</div>';
+  const n=Math.max(1,d.picks.length),rep=d.report,t=rep&&rep.totals[String(S.amount)],td=todayIST();
+  const when=d.date>td?"Tomorrow's plan":d.date===td?(rep?"Today's report card":"Today's plan"):(rep?"Report card":"Plan");
+  return `${d.backfill?'<div class="card note">Backfilled day: same rules, made only from the days before it, no headlines.</div>':""}
+  <div class="card"><h3>${when} · ${esc(fmtDay(d.date))}</h3>
+  ${rep?`<div class="big ${cls(t.net)} num">${sgn(t.net)}</div><div class="note">${inr(S.amount)} split across ${n} picks at ×${C.lev}, after ${inr(t.charges)} Groww charges</div>
+   <div class="grid num" style="margin-top:10px"><div class="stat"><div class="k">Right</div><div class="v pos">${rep.right}</div></div><div class="stat"><div class="k">Wrong</div><div class="v neg">${rep.wrong}</div></div><div class="stat"><div class="k">Not triggered</div><div class="v muted">${rep.not_triggered}</div></div></div>`
+   :`<div style="font-size:15px">${n} picks for ${inr(S.amount)}: about ${inr(S.amount/n)} of your money each (${inr(S.amount/n*C.lev)} position with ×${C.lev} intraday leverage).</div>
+   <div class="note" style="margin-top:6px">Built ${d.generated_at?esc(new Date(d.generated_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"})):""} from data up to ${esc(d.based_on||"")}${d.news_checked?" and the latest headlines":""}. Prices never change after this.</div>`}</div>
+  ${rep?"":`<div class="card"><h3>How to place each pick on Groww</h3><ol style="margin:0;padding-left:18px;line-height:1.55">
+   <li>Before 9:15: open the stock → <b>${"Intraday"}</b>.</li><li>BUY pick: tap <b>Buy</b>. SHORT pick: tap <b>Sell</b>.</li>
+   <li>Order type <b>SL</b> (stop-loss): <b>trigger</b> = Entry, <b>price</b> = Limit, quantity from the card.</li>
+   <li>Tap <b>Add SL/TGT</b>: Stoploss and Target from the card.</li>
+   <li>At 9:15, if the price is already past the Limit, <b>cancel</b>: no trade today.</li>
+   <li>Not filled by <b>2:30 PM</b>? Cancel it. Filled? Anything still open, close it by <b>3:15 PM</b>.</li></ol></div>`}
+  ${d.picks.map(p=>pickCard(p,n)).join("")||'<div class="empty">No stock passed the rules for this day.</div>'}`}
+function pickCard(p,n){const L=p.side==="buy",q=share(p,S.amount,n),r=p.result,s=r&&r.sim&&r.sim[String(S.amount)];
+  const badge=r?(r.filled?(r.status==="right"?'<span class="tag ok">RIGHT</span>':'<span class="tag warn" style="color:var(--red);border-color:rgba(240,68,68,.5)">WRONG</span>'):`<span class="tag">${esc(r.status)}</span>`):"";
+  return `<div class="card sig" data-pick="${esc(p.symbol)}"><div class="top"><span class="dim num">#${p.rank}</span>${side(p.side)}<span class="sym">${esc(sym(p.symbol))}</span>${badge}
+   <span class="res num ${r&&r.filled?cls(s&&s.net):""}">${r&&r.filled&&s?sgn(s.net):""}${r&&r.filled?`<div class="note num">${r.R>0?"+":""}${r.R}R · ${esc(r.reason)}</div>`:""}</span></div>
+   <div class="note" style="margin-top:2px">${esc(p.name)}</div>
+   <table class="num" style="margin-top:8px"><tr><td>${L?"Buy above":"Short below"} (trigger)</td><td><b>₹${p.trigger}</b></td></tr><tr><td>Limit price</td><td>₹${p.limit}</td></tr>
+   <tr><td>Stop loss</td><td class="neg">₹${p.stop}</td></tr><tr><td>Target (book profit)</td><td class="pos">₹${p.target}</td></tr>
+   <tr><td>Qty for ${inr(S.amount)}</td><td>${q||"too pricey"}${q?` <span class="note">(risk ≈ ${inr(q*p.risk)}, target ≈ ${inr(2*q*p.risk)})</span>`:""}</td></tr></table>
+   ${r&&r.filled?`<div class="note num" style="margin-top:6px">In ${ampm(r.entry_time)} @ ${r.entry} → out ${ampm(r.exit_time)} @ ${r.exit}</div>`:r?`<div class="note num" style="margin-top:6px">Day range ${r.day_low} – ${r.day_high}${r.open?` · opened ${r.open}`:""}</div>`:""}
+   ${(p.flags||[]).map(f=>`<span class="tag warn">${esc(f)}</span>`).join("")}</div>`}
+function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=p.side==="buy";
+  return `<div class="grab"></div><div class="row"><div>${side(p.side)} <b style="font-size:20px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
+  <div style="text-align:right">${r&&r.filled?`<div class="num ${cls(r.R)}" style="font-size:20px;font-weight:800">${r.R>0?"+":""}${r.R}R</div><div class="note">${esc(r.reason)}</div>`:r?`<div class="note">${esc(r.status)}</div>`:'<div class="note">waiting for the market</div>'}</div></div>
+  ${r&&r.closes?`<div class="card" style="margin-top:12px">${pickChart(p)}</div>`:""}
+  <div class="card" style="margin-top:12px"><h3>The order</h3><table class="num"><tr><td>Product</td><td>Intraday</td></tr><tr><td>Side</td><td>${L?"BUY":"SELL (short)"}</td></tr>
+   <tr><td>Order type</td><td>SL (stop-loss limit)</td></tr><tr><td>Trigger</td><td><b>₹${p.trigger}</b></td></tr><tr><td>Limit price</td><td>₹${p.limit}</td></tr>
+   <tr><td>Stoploss</td><td class="neg">₹${p.stop}</td></tr><tr><td>Target</td><td class="pos">₹${p.target}</td></tr><tr><td>Risk per share</td><td>₹${p.risk}</td></tr>
+   <tr><td>Cancel if not filled by</td><td>2:30 PM</td></tr><tr><td>Close everything by</td><td>3:15 PM</td></tr></table>
+   <div class="note" style="margin-top:6px">Yesterday: high ${p.prev.high}, low ${p.prev.low}, close ${p.prev.close} · average daily range ${p.atr_pct}%</div></div>
+  <div class="card"><h3>Why this pick</h3>${(p.reasons||[]).map(x=>`<div style="padding:4px 0">• ${esc(x)}</div>`).join("")}
+   ${(p.setups||[]).length?`<div style="margin-top:6px">${p.setups.map(x=>`<span class="tag">${esc(x.replace(/_/g," "))}</span>`).join("")}</div>`:""}
+   <div class="note" style="margin-top:6px">Trades ₹${p.turnover_cr} crore a day on average.</div></div>
+  <div class="card"><h3>Quantity and money (${n} picks share the amount)</h3><table class="num"><tr><th>Amount</th><th>Qty</th><th>Position</th><th>${r&&r.filled?"Net":"Max loss"}</th></tr>
+   ${AMOUNTS.map(a=>{const q=share(p,a,n);const s=r&&r.sim&&r.sim[String(a)];return `<tr${a===S.amount?' style="color:var(--amber)"':""}><td>${inr(a)}</td><td>${q||"–"}</td><td>${q?inr(q*p.trigger):"too pricey"}</td><td class="${r&&r.filled&&s?cls(s.net):"neg"}">${r&&r.filled?(s?sgn(s.net):"–"):(q?"−"+inr(q*p.risk):"–")}</td></tr>`}).join("")}</table>
+   <div class="note" style="margin-top:6px">Max loss = shares × risk per share, before charges. Groww intraday charges and ${C.slip}% slippage each side are in every net figure.</div></div>
+  ${p.news&&p.news.length?`<div class="card"><h3>Headlines</h3>${p.news.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a><div class="note">${esc(x.time||"")} ${(x.tags||[]).map(g=>`<span class="tag">${esc(g)}</span>`).join("")}</div></div>`).join("")}</div>`:""}
+  ${r&&r.filled?`<a href="#" class="btn" style="display:block;text-align:center;margin-bottom:8px" data-psim="${esc(p.symbol)}">Step by step in the simulator →</a>`:""}
+  <button class="btn" style="width:100%" data-close>Close</button>`}
+function pickChart(p,w=340,h=170){const c=p.result.closes,lv=[...c,p.stop,p.target,p.trigger],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
+  const y=v=>h-18-(v-(lo-pad))/((hi+pad)-(lo-pad))*(h-26),x=i=>28+i*(w-34)/74,slot=t=>{const[a,b]=t.split(":").map(Number);return (a*60+b-555)/5};
+  const hl=(v,col,lab)=>`<line x1="28" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
+  const r=p.result;return `<svg viewBox="0 0 ${w} ${h}" width="100%">${hl(p.target,"#22c55e","target")}${hl(p.stop,"#f04444","stop")}${hl(p.trigger,"#f59e0b","entry")}
+  <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#e9edf2" stroke-width="1.6"/>
+  ${r.filled?`<circle cx="${x(slot(r.entry_time))}" cy="${y(r.entry)}" r="4.5" fill="#f59e0b"/><circle cx="${x(Math.min(74,slot(r.exit_time)-1))}" cy="${y(r.exit)}" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2"/>`:""}
+  <text x="28" y="${h-4}">9:15</text><text x="${w-6}" y="${h-4}" text-anchor="end">3:30</text></svg>`}
+
+function psim(){const d=pdoc();const filled=d?d.picks.filter(p=>p.result&&p.result.filled):[];
+  if(!d||!d.report)return'<div class="empty">The simulator fills in after the market closes on this day.</div>';
+  if(!filled.length)return'<div class="empty">None of this day\'s picks triggered.</div>';
+  const n=Math.max(1,d.picks.length),p=filled.find(x=>x.symbol===S.simSig)||filled[0];S.simSig=p.symbol;const r=p.result,L=p.side==="buy";
+  const amt=S.split?S.amount/n:S.amount,sim=simTrade({side:p.side,entry:r.entry,outcome:{exit:r.exit}},amt,C.lev);
+  return `<div class="card"><h3>Pick</h3><select id="ppick" class="daysel" style="width:100%">${filled.map(x=>`<option value="${esc(x.symbol)}" ${x.symbol===p.symbol?"selected":""}>${x.side==="buy"?"BUY":"SHORT"} ${esc(sym(x.symbol))} · ${x.result.R>0?"+":""}${x.result.R}R · ${esc(x.result.status)}</option>`).join("")}</select>
+   <div class="seg" style="margin-top:10px"><button class="${S.split?"on":""}" data-split="1">${inr(S.amount)} split over ${n}</button><button class="${S.split?"":"on"}" data-split="0">All ${inr(S.amount)} on this pick</button></div></div>
+  ${sim?`<div class="card"><h3>${inr(amt)} of your money · step by step</h3><div class="timeline num">
+   <div class="ev"><b>Before 9:15</b> SL order: ${L?"buy":"sell"} above ₹${p.trigger} (limit ₹${p.limit}), stop ₹${p.stop}, target ₹${p.target}</div>
+   <div class="ev"><b>${ampm(r.entry_time)}</b> Filled: ${L?"bought":"shorted"} <b>${sim.qty}</b> at ${sim.ef.toFixed(2)} <span class="note">(${r.entry} ${L?"+":"−"} slippage) · position ${inr(sim.exposure)}, margin ${inr(sim.margin)}</span></div>
+   <div class="ev"><b>${ampm(r.exit_time)}</b> ${L?"Sold":"Bought back"} at ${sim.xf.toFixed(2)} — ${esc(r.reason)}</div></div>
+   <table class="num" style="margin-top:10px"><tr><td>Gross</td><td class="${cls(sim.gross)}">${sgn(sim.gross,2)}</td></tr>
+   ${Object.entries({"Brokerage (Groww)":sim.ch.brokerage,"STT (sell side)":sim.ch.stt,"Exchange":sim.ch.exchange,"SEBI + IPFT":sim.ch.sebi,"Stamp duty (buy)":sim.ch.stamp,"GST 18%":sim.ch.gst}).map(([k,v])=>`<tr><td class="muted">${k}</td><td class="muted">−${inr(v,2)}</td></tr>`).join("")}
+   <tr><td><b>Net</b></td><td class="${cls(sim.net)}"><b>${sgn(sim.net,2)}</b></td></tr></table></div>`:`<div class="card note">One share costs more than ${inr(amt*C.lev)}.</div>`}
+  <div class="card"><h3>The whole day (${n} picks, amount split)</h3><table class="num"><tr><th>Amount</th><th>Filled</th><th>Charges</th><th>Net</th></tr>
+   ${AMOUNTS.map(a=>{const t=d.report.totals[String(a)];return `<tr><td>${inr(a)}</td><td>${t.filled}</td><td>${inr(t.charges)}</td><td class="${cls(t.net)}"><b>${sgn(t.net)}</b></td></tr>`}).join("")}</table></div>`}
+
+function precord(){const R=S.prec;if(!R||!R.days||!R.days.length)return'<div class="empty">The record starts with the first report card.</div>';
+  const a=R.amounts[String(S.amount)],pk=R.picks;
+  return `<div class="card"><h3>Picks record · ${inr(S.amount)} a day</h3><div class="big ${cls(a.net)} num">${sgn(a.net)}</div>
+   <div class="note">${pct(a.return_pct,2)} over ${a.days} trading days (${esc(R.days[0])} → ${esc(R.days[R.days.length-1])}), after ${inr(a.charges)} charges</div>
+   <div style="margin-top:10px">${curveChart(a.curve,S.amount)}</div></div>
+  <div class="card"><h3>Were the picks right?</h3><div class="grid num"><div class="stat"><div class="k">Right</div><div class="v pos">${pk.right}</div></div><div class="stat"><div class="k">Wrong</div><div class="v neg">${pk.wrong}</div></div><div class="stat"><div class="k">Not triggered</div><div class="v muted">${pk.total-pk.filled}</div></div></div>
+   <div class="note" style="margin-top:6px">${pk.filled} of ${pk.total} picks triggered (${pk.buy} buys, ${pk.short} shorts). Average ${pk.avg_R??"–"}R a trade before charges.</div></div>
+  <div class="card"><h3>Ready for real money?</h3>${a.checklist.map(c=>`<div class="check"><div class="dot ${c.ok?"y":"n"}">${c.ok?"✓":"✕"}</div><div><div>${esc(c.rule)}</div><div class="note">${esc(c.now)}</div></div></div>`).join("")}
+   <div class="note" style="margin-top:8px">${a.ready?"All checks pass on paper. Start small and keep checking.":"Not yet. Keep watching."} A profit every single day is not the test: total profit after charges, with small bad days, is.</div></div>
+  <div class="card"><h3>Stats</h3><div class="grid num">${[["Trades",a.trades],["Win rate",a.win_rate==null?"–":a.win_rate+"%"],["Profit factor",a.profit_factor??"–"],["Avg win",sgn(a.avg_win)],["Avg loss",sgn(a.avg_loss)],["Worst drawdown",inr(a.max_drawdown)+" ("+a.max_drawdown_pct+"%)"],["Losing streak",a.losing_streak],["Green / red days",a.green_days+" / "+a.red_days],["Best day",a.best_day?sgn(a.best_day[1]):"–"]].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v" style="font-size:15px">${v}</div></div>`).join("")}</div></div>
+  <div class="card"><h3>Day by day</h3><table class="num"><tr><th>Day</th><th>Right</th><th>Wrong</th><th>Net</th></tr>
+   ${S.pidx.days.filter(x=>x.graded).slice().reverse().map(x=>`<tr data-pday="${x.date}" style="cursor:pointer"><td>${esc(x.date.slice(5))}${x.backfill?' <span class="dim">b</span>':""}</td><td class="pos">${x.right}</td><td class="neg">${x.wrong}</td><td class="${cls(x.net[String(S.amount)])}">${sgn(x.net[String(S.amount)])}</td></tr>`).join("")}</table>
+   <div class="note" style="margin-top:6px">b = backfilled with the same rules from earlier data.</div></div>`}
+
 
 function today(){
   const d=doc();if(!d)return'<div class="empty">No trading days yet. The first run is at 3:40 PM IST after a trading day.</div>';
@@ -208,7 +298,7 @@ function detail(s){const o=s.outcome,t=s.tm,key=S.day+"|"+s.symbol+"|"+s.side+"|
    <tr><td>Past sessions in the pool</td><td>${t.pool_sessions}</td></tr>
    ${t.history&&t.history.sessions?`<tr><td>Same setup, last ${t.history.sessions} sessions</td><td>${t.history.triggered} fired: ${t.history.target} target, ${t.history.stop} stop, ${t.history.close} at 3:15 · avg ${t.history.avg_R}R</td></tr>`:""}</table>`
    :`<div class="note">${esc(s.tm_error||"not run")}</div>`}</div>
-  <div class="card"><h3>Simulator</h3>${simTable(s)}<div class="note" style="margin-top:6px">×${C.lev} intraday leverage, ${C.slip}% slippage each side, all Indian charges. <a href="#" data-simgo="${esc(s.symbol)}|${s.side}|${s.entry_time}">Open step by step →</a></div></div>
+  <div class="card"><h3>Simulator</h3>${simTable(s)}<div class="note" style="margin-top:6px">×${C.lev} intraday leverage, ${C.slip}% slippage each side, Groww charges.</div></div>
   ${s.news&&s.news.length?`<div class="card"><h3>Headlines</h3>${s.news.map(n=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="note">${esc(n.time||"")} ${(n.tags||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div></div>`).join("")}</div>`:""}
   <div class="card"><h3>Your journal</h3><div class="row" style="gap:8px;justify-content:flex-start"><button class="btn ${j.v==="take"?"on":""}" data-j="take">I'd take it</button><button class="btn ${j.v==="skip"?"on":""}" data-j="skip">I'd skip it</button></div>
   <textarea id="jnote" placeholder="Why? (saved on this phone)" style="margin-top:8px">${esc(j.note||"")}</textarea></div>
@@ -258,16 +348,26 @@ function news(){const d=doc();if(!d)return'<div class="empty">No day loaded.</di
   const seen=new Set();return items.filter(s=>!seen.has(s.symbol)&&seen.add(s.symbol)).map(s=>`<div class="card"><div class="row"><b>${esc(sym(s.symbol))}</b>${s.results_news?'<span class="tag warn">results in the news</span>':""}</div>
   ${s.news.map(n=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="note">${esc(n.time||"")} ${(n.tags||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div></div>`).join("")}</div>`).join("")}
 
-function about(){const st=(S.record||{}).settings||{};return `<div class="card"><h3>What Tradingg does</h3><p>Every trading day at 3:40 PM IST it reads all Nifty 500 stocks and runs the day-trader-skill rules A to Z on the finished session: opening-range breakouts to <b>buy</b>, breakdowns to <b>short</b>, the exit plan, what actually happened, 10,000 time-machine replays per setup, market mood, events and headlines, then a paper portfolio for ₹10k–50k.</p><p class="note">Nothing is ever bought or sold. This is a paper record to judge the rules before you risk money.</p></div>
-  <div class="card"><h3>The rules</h3><table><tr><td>Opening range</td><td>9:15–9:30</td></tr><tr><td>Buy</td><td>first 5-min bar that closes above the range high</td></tr><tr><td>Short</td><td>first 5-min bar that closes below the range low</td></tr><tr><td>Entries</td><td>9:45 to 3:15 PM</td></tr><tr><td>Stop</td><td>range midpoint</td></tr><tr><td>Target</td><td>${st.target_r||2}R</td></tr><tr><td>Out by</td><td>3:15 PM, win or lose</td></tr><tr><td>Stop vs target in one bar</td><td>counted as the stop</td></tr></table></div>
-  <div class="card"><h3>Paper portfolio</h3><table><tr><td>Leverage</td><td>×${st.leverage||5} (MIS)</td></tr><tr><td>Slippage</td><td>${st.slippage_pct||0.02}% each side</td></tr><tr><td>Trades per day</td><td>max ${st.max_trades_per_day||3}, one at a time</td></tr><tr><td>Daily loss stop</td><td>${st.daily_loss_stop_pct||3}% of the amount</td></tr><tr><td>Time-machine filter</td><td>${st.need_tm_edge?"average R above 0":"off"}</td></tr><tr><td>With the market</td><td>${st.with_market?"buys only if Nifty is up, shorts only if down":"off"}</td></tr><tr><td>Results in the news</td><td>${st.skip_results_news?"skipped":"allowed"}</td></tr></table></div>
-  <div class="card"><h3>Charges used</h3><table><tr><td>Brokerage</td><td>₹20 or 0.03% per order, lower</td></tr><tr><td>STT</td><td>0.025% sell side</td></tr><tr><td>NSE transaction</td><td>0.00297% both sides</td></tr><tr><td>SEBI</td><td>₹10 per crore</td></tr><tr><td>Stamp duty</td><td>0.003% buy side</td></tr><tr><td>GST</td><td>18% on brokerage + exchange + SEBI</td></tr></table></div>
-  <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. Paper results are kinder than real ones: real fills, slippage and your own decisions add costs. Yahoo data is free and unofficial and can have gaps. MIS leverage varies by stock and broker. Not investment advice.</p>
-  <p class="note">Not covered: US-only parts of the skill pack (SEC filings, Congress trades, US brokers).</p></div>`}
+function about(){return `<div class="card"><h3>What Tradingg does</h3>
+  <p><b>Every evening (~4 PM)</b> it reads all Nifty 500 stocks and picks the ${10} best for the next morning: <b>BUY</b> if the price breaks above yesterday's high, <b>SHORT</b> if it breaks below yesterday's low, with the exact entry, stop loss and target for Groww.</p>
+  <p><b>Every morning (~8:15 AM)</b> it re-checks the headlines on those picks. The prices never change.</p>
+  <p><b>After the close</b> it checks every pick on the real 5-minute prices (right, wrong or not triggered) and works out the profit or loss for ₹10k–₹50k after Groww's charges.</p>
+  <p class="note">Nothing is ever bought or sold for you. This is a paper test of the rules before you risk money.</p></div>
+  <div class="card"><h3>How a stock is chosen</h3><table><tr><td>The rule</td><td>break of yesterday's high (buy) or low (short)</td></tr>
+  <tr><td>Track record on the stock</td><td>the same rule replayed on its last ~40 sessions: must have traded 6+ times and made money after costs</td></tr>
+  <tr><td>Trend</td><td>above or below the 20-day average, 20-day highs or lows, bull flags (day-trader-skill scanner)</td></tr>
+  <tr><td>Yesterday's close</td><td>near the high helps a buy, near the low helps a short</td></tr><tr><td>Nifty</td><td>yesterday's direction</td></tr>
+  <tr><td>News</td><td>results/earnings headlines: skipped</td></tr><tr><td>Liquidity</td><td>₹20 crore+ traded a day, price above ₹50</td></tr></table></div>
+  <div class="card"><h3>The order</h3><table><tr><td>Entry</td><td>SL order: trigger just past yesterday's high/low, limit a little beyond</td></tr><tr><td>Stop loss</td><td>half the average daily range (0.5%–2%)</td></tr>
+  <tr><td>Target</td><td>2× the risk</td></tr><tr><td>Gap past the limit at 9:15</td><td>skip the trade</td></tr><tr><td>Not filled by 2:30 PM</td><td>cancel</td></tr><tr><td>Out by</td><td>3:15 PM, win or lose</td></tr>
+  <tr><td>Money</td><td>the amount split equally across the 10 picks, ×${C.lev} intraday leverage</td></tr></table></div>
+  <div class="card"><h3>Groww intraday charges used</h3><table><tr><td>Brokerage</td><td>₹20 or 0.1% per order, lower; min ₹5</td></tr><tr><td>STT</td><td>0.025% sell side</td></tr><tr><td>NSE transaction</td><td>0.00297% both sides</td></tr><tr><td>SEBI + IPFT</td><td>0.0001% + 0.0001%</td></tr><tr><td>Stamp duty</td><td>0.003% buy side</td></tr><tr><td>GST</td><td>18% on brokerage + exchange + SEBI</td></tr><tr><td>Slippage</td><td>${C.slip}% each side</td></tr></table></div>
+  <div class="card"><h3>Scanner tab</h3><p class="note">The day-trader-skill's own opening-range breakout scan of the finished session, with 10,000 time-machine replays per setup. It's for learning; the picks are the plan.</p></div>
+  <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. No method wins every day. Paper results are kinder than real ones. Data: Upstox's public NSE candles; news: Google News. Not investment advice.</p></div>`}
 
 // ---------------------------------------------------------------- events
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;view()}
   else if(t.dataset.amt){S.amount=+t.dataset.amt;store("amount",S.amount);view()}
@@ -279,18 +379,25 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.close!==undefined){closeSheet()}
   else if(t.dataset.j){const s=S.open;const k=S.day+"|"+key(s);const j=journal(k)||{};j.v=j.v===t.dataset.j?null:t.dataset.j;journal(k,j);openSheet(s)}
   else if(t.dataset.open){const s=find(t.dataset.open);if(s)openSheet(s)}
+  else if(t.dataset.pick){const p=pdoc().picks.find(x=>x.symbol===t.dataset.pick);if(p){$("#panel").innerHTML=pickDetail(p);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}}
+  else if(t.dataset.psim){e.preventDefault();S.simSig=t.dataset.psim;closeSheet();S.tab="sim";view()}
+  else if(t.dataset.split){S.split=t.dataset.split==="1";view()}
+  else if(t.dataset.pday){await loadPicks(t.dataset.pday);S.tab="picks";view()}
 });
-document.addEventListener("change",async e=>{if(e.target.id==="day"){await loadDay(e.target.value);view()}if(e.target.id==="simpick"){S.simSig=e.target.value;view()}});
+document.addEventListener("change",async e=>{if(e.target.id==="day"){if(e.target.dataset.kind==="picks")await loadPicks(e.target.value);else await loadDay(e.target.value);view()}
+  if(e.target.id==="simpick"||e.target.id==="ppick"){S.simSig=e.target.value;view()}});
 document.addEventListener("input",e=>{if(e.target.id==="jnote"&&S.open){const k=S.day+"|"+key(S.open);const j=journal(k)||{};j.note=e.target.value;journal(k,j)}});
 function openSheet(s){S.open=s;$("#panel").innerHTML=detail(s);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}
 function closeSheet(){$("#sheet").classList.remove("open");document.body.style.overflow="";S.open=null}
 
-async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d;$("#day").value=d}
+async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
+async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
 async function boot(){
-  try{[S.index,S.record]=await Promise.all([get("data/index.json"),get("data/record.json")])}catch(e){S.index={days:[]};S.record=null}
-  const days=(S.index.days||[]).map(x=>x.date).sort().reverse();
-  $("#day").innerHTML=days.map(d=>`<option value="${d}">${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";
-  if(days.length)await loadDay(days[0]);view();
+  const safe=p=>get(p).catch(()=>null);
+  [S.index,S.record,S.pidx,S.prec]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json")]);
+  S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
+  const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
+  if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 boot();

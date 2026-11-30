@@ -2,18 +2,19 @@ name: Tradingg
 
 on:
   schedule:
-    - cron: "10 10 * * 1-5"   # 3:40 PM IST, Monday to Friday
-    - cron: "40 11 * * 1-5"   # 5:10 PM IST, a second try if Yahoo was late
+    - cron: "10 10 * * 1-5"   # 3:40 PM IST: report card + tomorrow's picks
+    - cron: "40 11 * * 1-5"   # 5:10 PM IST: second try if the data was late
+    - cron: "45 2 * * 1-5"    # 8:15 AM IST: overnight headlines for today's picks
   push:
     branches: [main]
     paths: ["app/**", "engine/**", "skills/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       mode:
-        description: "daily, backfill or rebuild"
-        default: daily
+        description: "evening, morning, backfill, rebuild or probe"
+        default: evening
       date:
-        description: "daily only: YYYY-MM-DD (empty = today in IST)"
+        description: "evening only: YYYY-MM-DD (empty = today in IST)"
         default: ""
 
 permissions:
@@ -35,19 +36,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore cached price history
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: charts-${{ github.run_id }}
+          restore-keys: charts-
       - name: Run the day-trader-skill on the Nifty 500
         continue-on-error: true
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
-          MODE="${{ github.event.inputs.mode || 'daily' }}"
+          MODE="${{ github.event.inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event.schedule }}" = "45 2 * * 1-5" ]; then MODE=morning; else MODE=evening; fi
+          fi
           DATE="${{ github.event.inputs.date }}"
-          if [ "$MODE" = "daily" ] && [ -n "$DATE" ]; then
-            python -m engine.run daily --date "$DATE" --force
+          if [ "$MODE" = "evening" ] && [ -n "$DATE" ]; then
+            python -m engine.run evening --date "$DATE" --force
           else
             python -m engine.run "$MODE"
           fi
+      - name: Save the price history for next time
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: charts-${{ github.run_id }}
       - name: Save the results
         run: |
           git config user.name "tradingg-bot"

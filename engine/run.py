@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.request
 
-from . import config, day as D, market, record, sim
+from . import config, day as D, market, record, sim, picks as P
 from .skills import entry
 
 ROOT = market.ROOT
@@ -73,7 +73,41 @@ def finish(doc, backfill=False):
         ", ".join("%dk Rs %+.0f" % (int(a) // 1000, pf["net"]) for a, pf in doc["portfolio"].items())))
 
 
+def rebuild_picks():
+    docs = []
+    for path in sorted(glob.glob(os.path.join(DATA, "picks", "*.json"))):
+        with open(path, encoding="utf-8") as fh:
+            docs.append(json.load(fh))
+    graded = [d for d in docs if d.get("report")]
+    rec = {"days": [d["date"] for d in graded], "amounts": {}}
+    for a in config.AMOUNTS:
+        st = record.amount_stats([(d["date"], P.portfolio_view(d, a)) for d in graded], a)
+        st["checklist"] = record.checklist(st)
+        st["ready"] = all(i["ok"] for i in st["checklist"])
+        rec["amounts"][str(a)] = st
+    picks_all = [p for d in graded for p in d["picks"]]
+    filled = [p for p in picks_all if (p.get("result") or {}).get("filled")]
+    rec["picks"] = {"total": len(picks_all), "filled": len(filled),
+                    "right": sum(1 for p in filled if p["result"]["status"] == "right"),
+                    "wrong": sum(1 for p in filled if p["result"]["status"] == "wrong"),
+                    "avg_R": round(sum(p["result"]["R"] for p in filled) / len(filled), 3) if filled else None,
+                    "buy": sum(1 for p in filled if p["side"] == "buy"), "short": sum(1 for p in filled if p["side"] == "sell")}
+    rec["backfilled_days"] = [d["date"] for d in graded if d.get("backfill")]
+    rec["settings"] = {"leverage": config.LEVERAGE, "picks_per_day": config.PICKS_PER_DAY, "target_r": config.TARGET_R,
+                       "flat_by": config.FLAT_BY, "slippage_pct": config.SLIPPAGE_PCT}
+    index = [{"date": d["date"], "picks": len(d["picks"]), "graded": bool(d.get("report")), "backfill": d.get("backfill", False),
+              "right": (d.get("report") or {}).get("right"), "wrong": (d.get("report") or {}).get("wrong"),
+              "filled": (d.get("report") or {}).get("filled"),
+              "net": {k: v["net"] for k, v in ((d.get("report") or {}).get("totals") or {}).items()}} for d in docs]
+    with open(os.path.join(DATA, "picks_record.json"), "w", encoding="utf-8") as fh:
+        json.dump(rec, fh, separators=(",", ":"), default=str)
+    with open(os.path.join(DATA, "picks_index.json"), "w", encoding="utf-8") as fh:
+        json.dump({"days": index}, fh, separators=(",", ":"))
+    log("Picks record: %d graded days" % len(graded))
+
+
 def rebuild():
+    rebuild_picks()
     docs = []
     for path in sorted(glob.glob(os.path.join(DAYS, "*.json"))):
         with open(path, encoding="utf-8") as fh:
@@ -111,126 +145,220 @@ def notify(doc):
         log("Phone notification failed: %s" % e)
 
 
-# ---------------------------------------------------------------- modes
+# ---------------------------------------------------------------- data
 
-def get_charts(syms, rng, interval, offline):
-    if offline is not None:
-        return {s: offline[s] for s in syms if s in offline}, [s for s in syms if s not in offline]
-    return market.fetch_many(syms, rng, interval, log=log)
+PICKS = os.path.join(DATA, "picks")
 
 
-def run_daily(a):
-    day = datetime.date.fromisoformat(a.date) if a.date else today_ist()
-    if os.path.exists(os.path.join(DAYS, day.isoformat() + ".json")) and not a.force:
-        log("%s is already saved. Nothing to do." % day)
-        return 0
-    ok, why = entry.trading_day(day)
-    if not ok:
-        log("%s: no session (%s). Nothing to do." % (day, why))
-        return 0
+def setup(a):
+    """Universe, 5-minute charts (cached between runs), Nifty and India VIX."""
     offline = load_offline(a.offline) if a.offline else None
-    rows = market.universe(log)[0] if not offline else [{"symbol": s, "name": s, "industry": ""}
-                                                        for s in offline if not s.startswith("^")]
+    if offline is not None:
+        rows = [{"symbol": s, "name": s, "industry": ""} for s in offline if not s.startswith("^")]
+    else:
+        rows = market.universe(log)[0]
     rows = rows[:a.limit] if a.limit else rows
     info = {r["symbol"]: r for r in rows}
     syms = [r["symbol"] for r in rows]
     t0 = time.time()
-    charts, failed = get_charts(syms, "5d", "5m", offline)
-    idx, _ = get_charts([config.NIFTY], "5d", "5m", offline)
-    vixc, _ = get_charts([config.VIX], "1mo", "1d", offline)
-    log("Fetched %d of %d charts in %.0fs (%d failed)" % (len(charts), len(syms), time.time() - t0, len(failed)))
-    sessions = {s: D.sessions_of(t, s)[1] for s, t in charts.items()}
-    have = sum(1 for s in sessions.values() if s.get(day) and D.ist(s[day][-1]["t"]).time() >= datetime.time(15, 10))
-    if have < max(1, len(syms) // 2):
-        log("Only %d of %d stocks have a full session for %s: Yahoo has not posted the day yet. Stopping."
-            % (have, len(syms), day))
-        return 2
-    nifty = D.sessions_of(idx[config.NIFTY], config.NIFTY)[1] if idx else {}
-    vix = daily_sessions(vixc[config.VIX]) if vixc else {}
-    first = D.analyse(day, syms, info, sessions, {}, nifty, vix, news_raw=None, replays=1, log=log)
+    if offline is not None:
+        charts = {s: offline[s] for s in syms + [config.NIFTY] if s in offline}
+        vixc = {config.VIX: offline[config.VIX]} if config.VIX in offline else {}
+    else:
+        cache = {} if a.fresh else market.load_cache()
+        everything = syms + [config.NIFTY]
+        missing = [s for s in everything if s not in cache]
+        have = [s for s in everything if s in cache]
+        if missing:
+            market.PACE["gap"] = 0.95 if len(missing) > 150 else 0.45
+            log("Fetching %d stocks' %s history (no cached copy)" % (len(missing), config.HISTORY))
+            got, _ = market.fetch_many(missing, config.HISTORY, "5m", log=log)
+            cache.update(got)
+        if have:
+            market.PACE["gap"] = 0.5
+            log("Updating %d cached stocks with the last 5 days" % len(have))
+            got, _ = market.fetch_many(have, "5d", "5m", log=log)
+            for s, txt in got.items():
+                cache[s] = market.merge(cache.get(s), txt)
+        market.save_cache({s: cache[s] for s in everything if s in cache})
+        charts = {s: cache[s] for s in everything if s in cache}
+        vixc, _ = market.fetch_many([config.VIX], "1mo", "1d", log=log)
+    log("Data ready for %d of %d stocks in %.0fs" % (len(charts) - (config.NIFTY in charts), len(syms), time.time() - t0))
+    sessions = {s: D.sessions_of(txt, s)[1] for s, txt in charts.items()}
+    nifty = sessions.pop(config.NIFTY, {})
+    vix = daily_sessions(vixc[config.VIX]) if vixc.get(config.VIX) else {}
+    return {"offline": offline, "info": info, "syms": syms, "charts": charts, "sessions": sessions,
+            "nifty": nifty, "vix": vix}
+
+
+def news_fn(env):
+    if env["offline"] is not None:
+        return None
+    now = entry.utc_now()
+
+    def get(sym, name):
+        return D.headlines_for(sym, name, market.headlines(sym, name), now)
+    return get
+
+
+def picks_path(day):
+    return os.path.join(PICKS, day.isoformat() + ".json")
+
+
+def save_json(path, doc):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(D.dumps(doc))
+
+
+def load_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def orb_day(env, day, replays, with_news, backfill=False):
+    """The opening-range scan of the finished session (the skill's own rule), kept as the Scanner tab."""
+    first = D.analyse(day, env["syms"], env["info"], env["sessions"], {}, env["nifty"], env["vix"], replays=1, log=log)
     hit = sorted({s["symbol"] for s in first["signals"]})
-    log("%d signals on %d stocks; fetching 60 days of bars and headlines for them" % (len(first["signals"]), len(hit)))
-    hist, _ = get_charts(hit, config.HISTORY, "5m", offline)
-    for s, t in hist.items():
-        sessions[s] = D.sessions_of(t, s)[1]
-    news_raw = {} if offline is not None else {s: market.headlines(s, info.get(s, {}).get("name", "")) for s in hit}
-    doc = D.analyse(day, hit, info, sessions, hist, nifty, vix, news_raw=news_raw, replays=a.replays, log=log)
-    doc["counts"].update(stocks=len(syms), with_data=first["counts"]["with_data"], too_cheap=first["counts"]["too_cheap"],
-                         fetch_failed=len(failed))
-    finish(doc)
+    raw = None
+    if with_news and env["offline"] is None:
+        raw = {s: market.headlines(s, env["info"].get(s, {}).get("name", "")) for s in hit}
+    doc = D.analyse(day, hit, env["info"], env["sessions"], env["charts"], env["nifty"], env["vix"],
+                    news_raw=raw, replays=replays, log=log)
+    doc["counts"].update(stocks=len(env["syms"]), with_data=first["counts"]["with_data"],
+                         too_cheap=first["counts"]["too_cheap"])
+    finish(doc, backfill=backfill)
+
+
+def make_picks(env, day, with_news):
+    doc = P.choose(day, env["syms"], env["info"], env["sessions"], env["nifty"],
+                   news=news_fn(env) if with_news else None, top=config.PICKS_PER_DAY)
+    doc["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    doc["news_checked"] = bool(with_news and env["offline"] is None)
+    for p in doc["picks"]:
+        n = max(1, len(doc["picks"]))
+        p["qty"] = {str(a): int(a / n * config.LEVERAGE // p["trigger"]) for a in config.AMOUNTS}
+    save_json(picks_path(day), doc)
+    log("Picks for %s: %d (%s)" % (day, len(doc["picks"]), ", ".join(
+        "%s %s" % ("BUY" if p["side"] == "buy" else "SHORT", p["symbol"][:-3]) for p in doc["picks"])))
+    return doc
+
+
+def grade_picks(env, day):
+    path = picks_path(day)
+    if not os.path.exists(path):
+        return None
+    doc = P.grade(load_json(path), env["sessions"])
+    save_json(path, doc)
+    r = doc["report"]
+    log("Report card %s: %d filled, %d right, %d wrong, %d not triggered; Rs 10k: %+.0f" % (
+        day, r["filled"], r["right"], r["wrong"], r["not_triggered"], r["totals"]["10000"]["net"]))
+    return doc
+
+
+def complete(env, day):
+    """Does most of the universe have a full session for `day`?"""
+    n = sum(1 for s in env["sessions"].values() if s.get(day) and D.ist(s[day][-1]["t"]).time() >= datetime.time(15, 10))
+    return n >= max(1, len(env["sessions"]) // 2)
+
+
+# ---------------------------------------------------------------- modes
+
+def run_evening(a):
+    """After the close: today's report card, the opening-range scan, and tomorrow's picks."""
+    day = datetime.date.fromisoformat(a.date) if a.date else today_ist()
+    env = setup(a)
+    if entry.trading_day(day)[0]:
+        if not complete(env, day):
+            log("The data for %s is not complete yet. Stopping (the 5:10 PM run will try again)." % day)
+            return 2
+        grade_picks(env, day)
+        if a.force or not os.path.exists(os.path.join(DAYS, day.isoformat() + ".json")):
+            orb_day(env, day, a.replays, with_news=True)
+    nxt = P.next_session(day)
+    if a.force or not os.path.exists(picks_path(nxt)):
+        make_picks(env, nxt, with_news=True)
     rebuild()
-    notify(doc)
+    return 0
+
+
+def run_morning(a):
+    """Before 9:15: re-check overnight headlines for today's picks (levels never change)."""
+    day = today_ist()
+    path = picks_path(day)
+    if not os.path.exists(path) or a.offline:
+        log("No picks for %s" % day)
+        return 0
+    doc = load_json(path)
+    now = entry.utc_now()
+    for p in doc["picks"]:
+        items, results = D.headlines_for(p["symbol"], p["name"], market.headlines(p["symbol"], p["name"]), now)
+        p["news"] = items
+        if results and "Results/earnings in today's news: think twice" not in p.get("flags", []):
+            p.setdefault("flags", []).append("Results/earnings in today's news: think twice")
+    doc["news_checked_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    save_json(path, doc)
+    rebuild()
     return 0
 
 
 def run_backfill(a):
-    offline = load_offline(a.offline) if a.offline else None
-    rows = market.universe(log)[0] if not offline else [{"symbol": s, "name": s, "industry": ""}
-                                                        for s in offline if not s.startswith("^")]
-    rows = rows[:a.limit] if a.limit else rows
-    info = {r["symbol"]: r for r in rows}
-    syms = [r["symbol"] for r in rows]
-    t0 = time.time()
-    market.PACE["gap"] = 0.95          # about 2,000 requests: stay under Upstox's 2,000 per 30 minutes
-    charts, failed = get_charts(syms, config.HISTORY, "5m", offline)
-    idx, _ = get_charts([config.NIFTY], config.HISTORY, "5m", offline)
-    vixc, _ = get_charts([config.VIX], "3mo", "1d", offline)
-    log("Fetched %d of %d 60-day charts in %.0fs" % (len(charts), len(syms), time.time() - t0))
-    sessions = {s: D.sessions_of(t, s)[1] for s, t in charts.items()}
-    nifty = D.sessions_of(idx[config.NIFTY], config.NIFTY)[1] if idx else {}
-    vix = daily_sessions(vixc[config.VIX]) if vixc else {}
-    dates = sorted(nifty) if nifty else sorted({d for s in sessions.values() for d in s})
+    """Every past session the cached history covers: that day's picks (from the days before it), the
+    report card, and the opening-range scan; then the next session's picks."""
+    env = setup(a)
+    dates = sorted(env["nifty"]) or sorted({d for s in env["sessions"].values() for d in s})
     now = entry.to_eastern(entry.utc_now())
     dates = [d for d in dates if d < now.date() or now.time() >= datetime.time(15, 40)]
-    usable = dates[tmmin():]
+    usable = [d for d in dates[35:] if entry.trading_day(d)[0]]
     if a.days:
         usable = usable[-a.days:]
     log("Backfilling %d sessions: %s to %s" % (len(usable), usable[0] if usable else "-", usable[-1] if usable else "-"))
     for d in usable:
-        if os.path.exists(os.path.join(DAYS, d.isoformat() + ".json")) and not a.force:
-            log("%s already saved" % d)
-            continue
         t1 = time.time()
-        doc = D.analyse(d, syms, info, sessions, charts, nifty, vix, news_raw=None, replays=a.replays, log=log)
-        doc["counts"]["fetch_failed"] = len(failed)
-        finish(doc, backfill=True)
-        log("  (%.0fs)" % (time.time() - t1))
+        if a.force or not os.path.exists(picks_path(d)):
+            make_picks(env, d, with_news=False)
+            doc = load_json(picks_path(d))
+            doc["backfill"] = True
+            save_json(picks_path(d), doc)
+        grade_picks(env, d)
+        if not a.skip_scanner and (a.force or not os.path.exists(os.path.join(DAYS, d.isoformat() + ".json"))):
+            orb_day(env, d, a.backfill_replays, with_news=False, backfill=True)
+        log("  %s done in %.0fs" % (d, time.time() - t1))
+    last = usable[-1] if usable else today_ist()
+    nxt = P.next_session(max(last, today_ist() if now.time() >= datetime.time(15, 40) else last))
+    make_picks(env, nxt, with_news=True)
     rebuild()
     return 0
 
 
 def run_probe():
-    """Can this machine reach NSE and Yahoo? Writes nothing."""
+    """Can this machine reach NSE and Upstox? Writes nothing."""
     rows = market.universe(log)[0]
     syms = [config.NIFTY] + [r["symbol"] for r in rows[:5]]
     for rng in ("5d", config.HISTORY):
         t0 = time.time()
         got, failed = market.fetch_many(syms, rng, "5m", log=log)
         log("%s: %d of %d answered in %.1fs; failed %s" % (rng, len(got), len(syms), time.time() - t0, failed))
-        for s, t in list(got.items())[:2]:
-            sess = D.sessions_of(t, s)[1]
-            log("  %s: %d sessions, last %s with %d bars" % (s, len(sess), max(sess) if sess else "-",
-                                                         len(sess[max(sess)]) if sess else 0))
     return 0
 
 
-def tmmin():
-    from .skills import tm
-    return tm.MIN_SESSIONS
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Tradingg daily run")
-    ap.add_argument("mode", choices=["daily", "backfill", "rebuild", "probe"])
+    ap = argparse.ArgumentParser(description="Tradingg")
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
+    ap.add_argument("--backfill-replays", type=int, default=1000)
     ap.add_argument("--offline")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--fresh", action="store_true", help="ignore the cached history")
+    ap.add_argument("--skip-scanner", action="store_true")
     a = ap.parse_args(argv)
-    if a.mode == "daily":
-        return run_daily(a)
+    if a.mode in ("evening", "daily"):
+        return run_evening(a)
+    if a.mode == "morning":
+        return run_morning(a)
     if a.mode == "backfill":
         return run_backfill(a)
     if a.mode == "probe":

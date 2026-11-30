@@ -7,15 +7,17 @@ from . import config
 
 def charges(buy_value, sell_value):
     def brokerage(v):
-        return min(config.BROKERAGE_FLAT, v * config.BROKERAGE_PCT / 100)
+        b = min(config.BROKERAGE_FLAT, v * config.BROKERAGE_PCT / 100)
+        return b if b >= config.BROKERAGE_MIN else min(config.BROKERAGE_MIN, v * 0.025)
     brk = brokerage(buy_value) + brokerage(sell_value)
     stt = sell_value * config.STT_SELL_PCT / 100
     exch = (buy_value + sell_value) * config.EXCHANGE_PCT / 100
     sebi = (buy_value + sell_value) * config.SEBI_PCT / 100
+    ipft = (buy_value + sell_value) * config.IPFT_PCT / 100
     stamp = buy_value * config.STAMP_BUY_PCT / 100
-    gst = (brk + exch + sebi) * config.GST_PCT / 100
-    total = brk + stt + exch + sebi + stamp + gst
-    return {"brokerage": round(brk, 2), "stt": round(stt, 2), "exchange": round(exch, 2), "sebi": round(sebi, 2),
+    gst = (brk + exch + sebi + ipft) * config.GST_PCT / 100
+    total = brk + stt + exch + sebi + ipft + stamp + gst
+    return {"brokerage": round(brk, 2), "stt": round(stt, 2), "exchange": round(exch, 2), "sebi": round(sebi + ipft, 2),
             "stamp": round(stamp, 2), "gst": round(gst, 2), "total": round(total, 2)}
 
 

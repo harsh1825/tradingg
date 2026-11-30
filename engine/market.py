@@ -271,6 +271,45 @@ def fetch_many(symbols, rng, interval, workers=4, pause=0.0, log=print):
     return out, failed
 
 
+# ---------------------------------------------------------------- cache between runs
+
+CACHE_FILE = os.path.join(ROOT, ".cache", "charts.json.gz")
+
+
+def merge(old_text, new_text, keep_days=100):
+    """Two Yahoo-shaped 5-minute charts -> one, newest bars winning, trimmed to keep_days."""
+    import datetime as _d
+    rows, sym = {}, None
+    for text in (old_text, new_text):
+        if not text:
+            continue
+        r = json.loads(text)["chart"]["result"][0]
+        sym = sym or (r.get("meta") or {}).get("symbol")
+        q = r["indicators"]["quote"][0]
+        for i, ts in enumerate(r.get("timestamp") or []):
+            rows[ts] = [q["open"][i], q["high"][i], q["low"][i], q["close"][i], q["volume"][i], 0]
+    if not rows:
+        return None
+    cut = max(rows) - keep_days * 86400
+    ist_tz = _d.timezone(_d.timedelta(hours=5, minutes=30))
+    cand = [[_d.datetime.fromtimestamp(k, ist_tz).isoformat()] + v for k, v in rows.items() if k >= cut]
+    return to_chart(sym, cand, "5m")
+
+
+def load_cache():
+    try:
+        with gzip.open(CACHE_FILE, "rt", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(charts):
+    os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+    with gzip.open(CACHE_FILE, "wt", encoding="utf-8") as fh:
+        json.dump(charts, fh)
+
+
 # ---------------------------------------------------------------- headlines
 
 def headlines(sym, name=""):

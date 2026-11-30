@@ -5,14 +5,16 @@ AMOUNTS = [10000, 20000, 30000, 40000, 50000]   # rupees of your own money
 LEVERAGE = 5            # intraday (MIS) margin: Rs 10,000 controls up to Rs 50,000 of stock
 SLIPPAGE_PCT = 0.02     # % of price lost on each fill (worse entry, worse exit)
 
-# Indian intraday equity charges (discount-broker rates, checked 2026-11-30)
+# Groww intraday equity charges (groww.in/pricing, checked 2026-11-30)
 BROKERAGE_FLAT = 20.0       # Rs per executed order ...
-BROKERAGE_PCT = 0.03        # ... or 0.03% of the order, whichever is lower
+BROKERAGE_PCT = 0.1         # ... or 0.1% of the order, whichever is lower
+BROKERAGE_MIN = 5.0         # but at least Rs 5 (or 2.5% of a tiny order)
 STT_SELL_PCT = 0.025        # securities transaction tax, sell side only
 EXCHANGE_PCT = 0.00297      # NSE transaction charge, both sides
 SEBI_PCT = 0.0001           # Rs 10 per crore, both sides
+IPFT_PCT = 0.0001           # NSE investor protection fund, both sides
 STAMP_BUY_PCT = 0.003       # stamp duty, buy side only
-GST_PCT = 18.0              # on brokerage + exchange + SEBI charges
+GST_PCT = 18.0              # on brokerage + exchange + SEBI + IPFT
 
 # ---------------------------------------------------------------- the rules (from day-trader-skill)
 OR_MINUTES = 15             # opening range 9:15 to 9:30
@@ -22,6 +24,9 @@ FLAT_BY = "15:15"           # every day trade is out by 3:15 PM
 REPLAYS = 10000             # time-machine replays per signal
 HISTORY = "90d"             # 5-minute history for the time machine (Upstox has it back to 2022)
 MIN_PRICE = 50.0            # skip stocks under Rs 50
+MIN_TURNOVER_CR = 20.0      # morning picks: at least Rs 20 crore traded a day (easy fills)
+MIN_HISTORY_FILLS = 6       # morning picks: the rule must have traded at least 6 times on the stock
+PICKS_PER_DAY = 10
 
 # ---------------------------------------------------------------- the paper portfolio (what "you" would have taken)
 MAX_TRADES_PER_DAY = 3
