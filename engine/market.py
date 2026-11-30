@@ -30,7 +30,7 @@ ERRORS = []
 ISIN = {}                      # "RELIANCE.NS" -> "INE002A01018", filled by universe()
 INDEX_KEYS = {"^NSEI": "NSE_INDEX|Nifty 50", "^INDIAVIX": "NSE_INDEX|India VIX"}
 UPSTOX = "https://api.upstox.com/v3/historical-candle"
-PACE = {"next": 0.0}           # Upstox allows 500 requests a minute: keep to about 6 a second
+PACE = {"next": 0.0, "gap": 0.17}   # Upstox: 500 a minute and 2,000 per 30 minutes; backfill slows to ~1 a second
 
 
 def http_get(url, timeout=25, headers=None):
@@ -146,12 +146,12 @@ def _pace():
     with LOCK:
         now = time.time()
         wait = PACE["next"] - now
-        PACE["next"] = max(now, PACE["next"]) + 0.17
+        PACE["next"] = max(now, PACE["next"]) + PACE["gap"]
     if wait > 0:
         time.sleep(wait)
 
 
-def _upstox_get(path, tries=4):
+def _upstox_get(path, tries=6):
     last = None
     for attempt in range(tries):
         _pace()
@@ -163,7 +163,11 @@ def _upstox_get(path, tries=4):
             break
         except urllib.error.HTTPError as e:
             last = "HTTP %d" % e.code
-            if e.code in (429, 500, 502, 503, 504):
+            if e.code == 429:                 # everyone waits: the limit is per 30 minutes
+                with LOCK:
+                    PACE["next"] = max(PACE["next"], time.time() + 30)
+                continue
+            if e.code in (500, 502, 503, 504):
                 time.sleep(4.0 * (attempt + 1))
                 continue
             try:

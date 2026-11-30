@@ -171,6 +171,7 @@ def run_backfill(a):
     info = {r["symbol"]: r for r in rows}
     syms = [r["symbol"] for r in rows]
     t0 = time.time()
+    market.PACE["gap"] = 0.95          # about 2,000 requests: stay under Upstox's 2,000 per 30 minutes
     charts, failed = get_charts(syms, config.HISTORY, "5m", offline)
     idx, _ = get_charts([config.NIFTY], config.HISTORY, "5m", offline)
     vixc, _ = get_charts([config.VIX], "3mo", "1d", offline)
