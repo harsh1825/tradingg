@@ -1,6 +1,7 @@
 """The proof: the morning-picks rules replayed on about a year of 5-minute NSE bars, day by day,
-each day using only what was known before it opened; against the same rules without the mood
-filter, the top 5 only, and random picks (no skill) from the same stocks.
+each day using only what was known before it opened; mood as one factor vs mood as a switch vs mood
+ignored, the top 5 only, and random picks (no skill) from the same stocks. News and the time machine are
+left out: there is no free archive of old headlines, and 2,000 replays per candidate per day is too slow.
 
     python -m engine.run research            # ~2 hours on GitHub (Upstox allows 2,000 requests per 30 minutes)
 
@@ -157,7 +158,7 @@ def run(a):
     days = sorted(d for d in by_day if D.entry.trading_day(d)[0])
     days = days[-config.RESEARCH_DAYS:]
     log("Testing %d trading days: %s to %s" % (len(days), days[0], days[-1]))
-    variants = {"rules": {}, "no_mood": {}, "top5": {}, "random": {}}
+    variants = {"rules": {}, "hard_mood": {}, "no_mood": {}, "top5": {}, "random": {}}
     moods = {}
     rng = random.Random(19)
     random_runs = 30
@@ -165,17 +166,27 @@ def run(a):
     for d in days:
         before = [x for x in nifty if x[0] < d]
         vd = [k for k in vix if k < d]
-        md = P.mood(before, round(vix[max(vd)], 2) if vd else None)
+        vx = round(vix[max(vd)], 2) if vd else None
+        md = P.mood(before, vx)
+        hard = P.mood(before, vx, mode=True)
+        off = P.mood(before, vx, mode=False)
         moods[d] = md["trend"]
         pool = by_day[d]
         edge = [dict(r) for r in pool if r["edge"]]
         for c in edge:
             c["symbol"] = c["s"]
-        both = dict(md, sides=["buy", "sell"], max_picks=config.PICKS_PER_DAY)
-        for name, m, top in (("rules", md, config.PICKS_PER_DAY), ("no_mood", both, config.PICKS_PER_DAY), ("top5", md, 5)):
-            chosen = P.rank(edge, m, top)
+        adj = []
+        for c in edge:
+            a = dict(c)
+            a["score"] = c["score"] + P.mood_adj(c["side"], md)[0]
+            adj.append(a)
+        for name, cs, m, top in (("rules", adj if md["mode"] == "soft" else edge, md, config.PICKS_PER_DAY),
+                                 ("hard_mood", edge, hard, config.PICKS_PER_DAY),
+                                 ("no_mood", edge, off, config.PICKS_PER_DAY),
+                                 ("top5", adj if md["mode"] == "soft" else edge, md, 5)):
+            chosen = P.rank(cs, m, top)
             variants[name][d] = [c["net"] for c in chosen if c["filled"] and c["net"] is not None]
-        n_rules = len(P.rank(edge, md, config.PICKS_PER_DAY))
+        n_rules = len(P.rank(adj, md, config.PICKS_PER_DAY))
         allowed = {}
         for r in pool:
             if r["side"] in md["sides"]:
@@ -194,8 +205,8 @@ def run(a):
            "amount_per_pick": AMOUNT, "leverage": config.LEVERAGE,
            "mood_days": {k: sum(1 for v in moods.values() if v == k) for k in ("up", "down", "sideways", "unknown")},
            "variants": {}}
-    labels = {"rules": "Tradingg rules (top 10, mood filter)", "no_mood": "Same rules, no mood filter",
-              "top5": "Top 5 only (mood filter)", "random": "Random stocks, same orders (no skill)"}
+    labels = {"rules": "Tradingg rules (top 10, mood as one factor)", "hard_mood": "Mood as a switch (up: buys only, down: shorts only)",
+              "no_mood": "Mood ignored", "top5": "Top 5 only (mood as one factor)", "random": "Random stocks, same orders (no skill)"}
     for k, v in variants.items():
         st = stats(v, days)
         st["label"] = labels[k]

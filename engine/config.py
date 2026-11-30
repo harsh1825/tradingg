@@ -27,7 +27,14 @@ MIN_PRICE = 50.0            # skip stocks under Rs 50
 MIN_TURNOVER_CR = 20.0      # morning picks: at least Rs 20 crore traded a day (easy fills)
 MIN_HISTORY_FILLS = 6       # morning picks: the rule must have traded at least 6 times on the stock
 PICKS_PER_DAY = 10
-MOOD_FILTER = True          # uptrend: buys only, downtrend: shorts only (Nifty vs a rising/falling 20-day average)
+MOOD_FILTER = "soft"        # "soft": the market's trend is one factor in the score; True: uptrend buys only / downtrend shorts only; False: ignored
+MOOD_WITH = 0.03            # soft mood: score bonus for a pick that goes with Nifty's trend
+MOOD_AGAINST = 0.05         # soft mood: score penalty for a pick against it (it needs a stronger setup to make the list)
+NEWS_STEP = 0.03            # score per net news story backing (+) or against (-) the pick's side
+NEWS_CAP = 0.09             # most news can move a score either way
+PICK_REPLAYS = 2000         # time-machine replays per candidate pick
+TM_WEIGHT = 0.5             # score += TM_WEIGHT x the time machine's average R (capped at TM_CAP)
+TM_CAP = 0.05
 VIX_HIGH = 20.0             # India VIX at or above this ...
 PICKS_WHEN_VIX_HIGH = 5     # ... means only the top 5 picks
 RESEARCH_DAYS = 250         # the proof test: about a year of trading days

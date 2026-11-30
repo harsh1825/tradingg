@@ -10,7 +10,7 @@ import math
 
 from . import config, sim
 from .day import ist, STEP, hhmm
-from .skills import scan, entry
+from .skills import scan, entry, tm
 
 TICK = 0.05
 CUTOFF = datetime.time(14, 30)      # an entry order not filled by 2:30 PM is cancelled
@@ -174,7 +174,7 @@ def history(days_sorted, sess, upto, side, n=60):
 
 # ---------------------------------------------------------------- market mood (known before 9:15)
 
-def mood(nifty_days, vix_prev=None):
+def mood(nifty_days, vix_prev=None, mode=None):
     """Nifty's daily closes before the day (oldest first) + India VIX's last close ->
     which sides the picks may take and how many picks."""
     closes = [x[4] for x in nifty_days]
@@ -192,16 +192,54 @@ def mood(nifty_days, vix_prev=None):
             out["trend"], out["sides"] = "down", ["sell"]
         else:
             out["trend"] = "sideways"
-    if config.MOOD_FILTER is False:
+    mode = config.MOOD_FILTER if mode is None else mode
+    out["mode"] = "soft" if mode == "soft" else "hard" if mode else "off"
+    if out["mode"] != "hard":
         out["sides"] = ["buy", "sell"]
     if vix_prev is not None and vix_prev >= config.VIX_HIGH:
         out["max_picks"] = config.PICKS_WHEN_VIX_HIGH
     words = {"up": "Nifty is in an uptrend (above a rising 20-day average): BUY picks only",
              "down": "Nifty is in a downtrend (below a falling 20-day average): SHORT picks only",
              "sideways": "Nifty is sideways: both BUY and SHORT picks", "unknown": "Not enough Nifty history: both sides"}
+    if out["mode"] == "soft":
+        words.update(up="Nifty is in an uptrend (above a rising 20-day average): buys get a bonus, shorts need a stronger setup",
+                     down="Nifty is in a downtrend (below a falling 20-day average): shorts get a bonus, buys need a stronger setup",
+                     sideways="Nifty is sideways: buys and shorts on equal terms")
+    elif out["mode"] == "off":
+        words = {k: "Market mood ignored: buys and shorts on equal terms" for k in words}
     out["text"] = words[out["trend"]] + (". India VIX %.1f is high: only %d picks" % (vix_prev, out["max_picks"])
                                          if vix_prev is not None and vix_prev >= config.VIX_HIGH else "")
     return out
+
+
+def mood_adj(side, md):
+    """Soft mood: (score change, reason)."""
+    if md.get("mode") != "soft" or md.get("trend") not in ("up", "down"):
+        return 0.0, None
+    with_ = (md["trend"] == "up") == (side == "buy")
+    if with_:
+        return config.MOOD_WITH, "Goes with the market (Nifty %strend)" % ("up" if md["trend"] == "up" else "down")
+    return -config.MOOD_AGAINST, "Against the market (Nifty %strend): made the list on its own strength" % (
+        "up" if md["trend"] == "up" else "down")
+
+
+def tm_odds(sess, day, p, replays=None):
+    """The skill's time machine on a morning pick: thousands of replays of the rest of the day from the
+    first 5-minute bar at the trigger, drawn from this stock's own last 60 full sessions."""
+    full = [sess[d] for d in sorted(sess) if d < day and len(sess[d]) == tm.SESSION_BARS][-60:]
+    if len(full) < tm.MIN_SESSIONS:
+        return None
+    pool = [[] for _ in range(tm.SESSION_BARS)]
+    for bars in full:
+        for i in range(1, tm.SESSION_BARS):
+            pc = bars[i - 1]["c"]
+            pool[i].append((bars[i]["o"] / pc, bars[i]["h"] / pc, bars[i]["l"] / pc, bars[i]["c"] / pc))
+    last = (FLAT.hour * 60 + FLAT.minute - tm.OPEN_MIN) // 5 - 1
+    mc = tm.simulate(pool, p["trigger"], p["stop"], p["target"], 0, last, replays or config.PICK_REPLAYS, 19, 2, p["side"])
+    return {"p_target": mc["p_target"], "p_stop": mc["p_stop"], "p_neither": mc["p_neither"], "p_green": mc["p_green"],
+            "avg_R": mc["avg_R"], "replays": mc["replays"], "pool_sessions": len(full),
+            "bands": [[round(x, 2) for x in b] for b in mc["bands"]][::3],
+            "band_times": [tm.clock12(tm.OPEN_MIN + 5 * (j + 1)) for j in range(0, last + 1)][::3]}
 
 
 def context(before, side, nifty_prev):
@@ -304,11 +342,25 @@ def choose(day, stocks, info, sessions, nifty, news=None, top=10, vix=None):
             found = True
         if not found:
             counts["no_edge"] += 1
+    for c in cands:
+        d, why = mood_adj(c["side"], md)
+        if d:
+            c["score"] = round(c["score"] + d, 4)
+            c["reasons"].append(why)
     ranked = rank(cands, md, len(cands) or 1)
     cap = min(top, md["max_picks"])
     picks, skipped = [], []
-    for cnd in (ranked[:cap * 3] if news is not None else ranked[:cap]):
+    for cnd in ranked[:cap * 3]:
         flags, items, sent = [], [], 0
+        try:
+            cnd["tm"] = tm_odds(sessions.get(cnd["symbol"]) or {}, day, cnd)
+        except Exception:  # noqa: BLE001 - odds are extra, never a reason to lose a pick
+            cnd["tm"] = None
+        if cnd["tm"]:
+            t = cnd["tm"]
+            cnd["score"] = round(cnd["score"] + max(-config.TM_CAP, min(config.TM_CAP, config.TM_WEIGHT * t["avg_R"])), 4)
+            cnd["reasons"].append("Time machine, %d replays of tomorrow: target %d%%, stop %d%%, avg %+.2fR"
+                                  % (t["replays"], round(100 * t["p_target"]), round(100 * t["p_stop"]), t["avg_R"]))
         if news is not None:
             items, results, sent = news(cnd["symbol"], cnd["name"])
             against = -sent if cnd["side"] == "buy" else sent
@@ -318,12 +370,12 @@ def choose(day, stocks, info, sessions, nifty, news=None, top=10, vix=None):
             if against >= 2:
                 skipped.append({"symbol": cnd["symbol"], "side": cnd["side"], "why": "news points the other way"})
                 continue
-            if against <= -1:
-                cnd["score"] = round(cnd["score"] + 0.02 * min(2, -against), 4)
-                cnd["reasons"].append("Fresh news backs this side (%d item%s)" % (-against, "" if against == -1 else "s"))
+            if against:
+                cnd["score"] = round(cnd["score"] - max(-config.NEWS_CAP, min(config.NEWS_CAP, config.NEWS_STEP * against)), 4)
+            if against < 0:
+                cnd["reasons"].append("Fresh news backs this side (%d stor%s)" % (-against, "y" if against == -1 else "ies"))
             elif against == 1:
-                cnd["score"] = round(cnd["score"] - 0.02, 4)
-                flags.append("One news item points the other way: read it before placing")
+                flags.append("One news story points the other way: read it before placing")
         cnd["news"], cnd["flags"], cnd["news_score"] = items, flags, sent
         picks.append(cnd)
     picks = sorted(picks, key=lambda x: -x["score"])[:cap]

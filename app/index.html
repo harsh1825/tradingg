@@ -209,6 +209,8 @@ function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=
   <div class="card"><h3>Why this pick</h3>${(p.reasons||[]).map(x=>`<div style="padding:4px 0">• ${esc(x)}</div>`).join("")}
    ${(p.setups||[]).length?`<div style="margin-top:6px">${p.setups.map(x=>`<span class="tag">${esc(x.replace(/_/g," "))}</span>`).join("")}</div>`:""}
    <div class="note" style="margin-top:6px">Trades ₹${p.turnover_cr} crore a day on average.</div></div>
+  ${p.tm?`<div class="card"><h3>Time machine · ${p.tm.replays.toLocaleString("en-IN")} replays</h3>${odds(p.tm)}<div style="margin-top:8px">${fanChart(p.tm)}</div>
+   <div class="note" style="margin-top:6px">The rest of the day replayed ${p.tm.replays.toLocaleString("en-IN")} times from the trigger, using this stock's own 5-minute moves over its last ${p.tm.pool_sessions} sessions. Odds, not a promise.</div></div>`:""}
   <div class="card"><h3>Quantity and money (amount on this pick)</h3><table class="num"><tr><th>Amount</th><th>Qty</th><th>Position</th><th>${r&&r.filled?"Net":"Max loss"}</th></tr>
    ${AMOUNTS.map(a=>{const q=share(p,a);const s=r&&r.sim&&r.sim[String(a)];return `<tr${a===S.amount?' style="color:var(--amber)"':""}><td>${inr(a)}</td><td>${q||"–"}</td><td>${q?inr(q*p.trigger):"too pricey"}</td><td class="${r&&r.filled&&s?cls(s.net):"neg"}">${r&&r.filled?(s?sgn(s.net):"–"):(q?"−"+inr(q*p.risk):"–")}</td></tr>`}).join("")}</table>
    <div class="note" style="margin-top:6px">Max loss = shares × risk per share, before charges. Groww intraday charges and ${C.slip}% slippage each side are in every net figure.</div></div>
@@ -241,7 +243,7 @@ function psim(){const d=pdoc();const filled=d?d.picks.filter(p=>p.result&&p.resu
    ${AMOUNTS.map(a=>{const t=d.report.totals[String(a)];return `<tr><td>${inr(a)}</td><td>${t.filled}</td><td>${inr(t.charges)}</td><td class="${cls(t.net)}"><b>${sgn(t.net)}</b></td></tr>`}).join("")}</table></div>`}
 
 function proof(){const X=S.research;if(!X)return'<div class="card"><h3>1-year proof test</h3><div class="note">Running on GitHub; the results appear here when it finishes.</div></div>';
-  const V=X.variants,order=["rules","no_mood","top5","random"],R=V.rules,rd=V.random;
+  const V=X.variants,order=["rules","hard_mood","no_mood","top5","random"].filter(k=>V[k]),R=V.rules,rd=V.random;
   const lines=[["rules","#ea580c"],["random","#9ca3af"]].map(([k,c])=>[V[k].curve,c]);
   const all=lines.flatMap(([cv])=>cv.map(x=>x[1])).concat([0]),lo=Math.min(...all),hi=Math.max(...all),w=340,h=160,n=Math.max(...lines.map(([cv])=>cv.length));
   const x=i=>30+i*(w-36)/Math.max(1,n-1),y=v=>h-18-(v-lo)/((hi-lo)||1)*(h-28);
@@ -391,12 +393,12 @@ function about(){return `<div class="card"><h3>What Tradingg does</h3>
   <div class="card"><h3>How a stock is chosen</h3><table><tr><td>The rule</td><td>break of yesterday's high (buy) or low (short)</td></tr>
   <tr><td>Track record on the stock</td><td>the same rule replayed on its last ~40 sessions: must have traded 6+ times and made money after costs</td></tr>
   <tr><td>Trend</td><td>above or below the 20-day average, 20-day highs or lows, bull flags (day-trader-skill scanner)</td></tr>
-  <tr><td>Yesterday's close</td><td>near the high helps a buy, near the low helps a short</td></tr><tr><td>Nifty</td><td>yesterday's direction</td></tr>
+  <tr><td>Yesterday's close</td><td>near the high helps a buy, near the low helps a short</td></tr><tr><td>Nifty</td><td>yesterday's direction</td></tr><tr><td>Time machine</td><td>each candidate's trade replayed 2,000 times on the stock's own 5-minute moves (day-trader-skill); better odds rank higher</td></tr>
   <tr><td>News</td><td>NSE filings + 8 news sites + Google News. Results or board meeting due: skipped. Two or more stories against the side: skipped. Stories backing the side: ranked higher.</td></tr><tr><td>Liquidity</td><td>₹20 crore+ traded a day, price above ₹50</td></tr></table></div>
   <div class="card"><h3>The order</h3><table><tr><td>Entry</td><td>SL order: trigger just past yesterday's high/low, limit a little beyond</td></tr><tr><td>Stop loss</td><td>half the average daily range (0.5%–2%)</td></tr>
   <tr><td>Target</td><td>2× the risk</td></tr><tr><td>Gap past the limit at 9:15</td><td>skip the trade</td></tr><tr><td>Not filled by 2:30 PM</td><td>cancel</td></tr><tr><td>Out by</td><td>3:15 PM, win or lose</td></tr>
   <tr><td>Money</td><td>the amount is <b>per pick</b> (₹10k on each), ×${C.lev} intraday leverage</td></tr>
-  <tr><td>Market mood</td><td>Nifty above a rising 20-day average: buys only · below a falling one: shorts only · else both · India VIX 20+: top 5 only</td></tr></table></div>
+  <tr><td>Market mood</td><td>one factor, not a switch: picks with Nifty's 20-day trend get a bonus, picks against it need a stronger setup · India VIX 20+: top 5 only</td></tr></table></div>
   <div class="card"><h3>Groww intraday charges used</h3><table><tr><td>Brokerage</td><td>₹20 or 0.1% per order, lower; min ₹5</td></tr><tr><td>STT</td><td>0.025% sell side</td></tr><tr><td>NSE transaction</td><td>0.00297% both sides</td></tr><tr><td>SEBI + IPFT</td><td>0.0001% + 0.0001%</td></tr><tr><td>Stamp duty</td><td>0.003% buy side</td></tr><tr><td>GST</td><td>18% on brokerage + exchange + SEBI</td></tr><tr><td>Slippage</td><td>${C.slip}% each side</td></tr></table></div>
   <div class="card"><h3>Scanner tab</h3><p class="note">The day-trader-skill's own opening-range breakout scan of the finished session, with 10,000 time-machine replays per setup. It's for learning; the picks are the plan.</p></div>
   <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. No method wins every day. Paper results are kinder than real ones. Data: Upstox's public NSE candles; news: NSE's official RSS feeds, Economic Times, Moneycontrol, Mint, Business Standard, BusinessLine, CNBC-TV18, CNBC and Google News. Not investment advice.</p></div>`}
