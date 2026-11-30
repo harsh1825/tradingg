@@ -150,10 +150,10 @@ def run_daily(a):
     first = D.analyse(day, syms, info, sessions, {}, nifty, vix, news_raw=None, replays=1, log=log)
     hit = sorted({s["symbol"] for s in first["signals"]})
     log("%d signals on %d stocks; fetching 60 days of bars and headlines for them" % (len(first["signals"]), len(hit)))
-    hist, _ = get_charts(hit, "60d", "5m", offline)
+    hist, _ = get_charts(hit, config.HISTORY, "5m", offline)
     for s, t in hist.items():
         sessions[s] = D.sessions_of(t, s)[1]
-    news_raw = {} if offline is not None else {s: market.headlines(s) for s in hit}
+    news_raw = {} if offline is not None else {s: market.headlines(s, info.get(s, {}).get("name", "")) for s in hit}
     doc = D.analyse(day, hit, info, sessions, hist, nifty, vix, news_raw=news_raw, replays=a.replays, log=log)
     doc["counts"].update(stocks=len(syms), with_data=first["counts"]["with_data"], too_cheap=first["counts"]["too_cheap"],
                          fetch_failed=len(failed))
@@ -171,8 +171,8 @@ def run_backfill(a):
     info = {r["symbol"]: r for r in rows}
     syms = [r["symbol"] for r in rows]
     t0 = time.time()
-    charts, failed = get_charts(syms, "60d", "5m", offline)
-    idx, _ = get_charts([config.NIFTY], "60d", "5m", offline)
+    charts, failed = get_charts(syms, config.HISTORY, "5m", offline)
+    idx, _ = get_charts([config.NIFTY], config.HISTORY, "5m", offline)
     vixc, _ = get_charts([config.VIX], "3mo", "1d", offline)
     log("Fetched %d of %d 60-day charts in %.0fs" % (len(charts), len(syms), time.time() - t0))
     sessions = {s: D.sessions_of(t, s)[1] for s, t in charts.items()}
@@ -202,7 +202,7 @@ def run_probe():
     """Can this machine reach NSE and Yahoo? Writes nothing."""
     rows = market.universe(log)[0]
     syms = [config.NIFTY] + [r["symbol"] for r in rows[:5]]
-    for rng in ("5d", "60d"):
+    for rng in ("5d", config.HISTORY):
         t0 = time.time()
         got, failed = market.fetch_many(syms, rng, "5m", log=log)
         log("%s: %d of %d answered in %.1fs; failed %s" % (rng, len(got), len(syms), time.time() - t0, failed))

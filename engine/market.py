@@ -27,6 +27,10 @@ OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(JAR))
 CRUMB = {"value": None, "tried": False}
 LOCK = threading.Lock()
 ERRORS = []
+ISIN = {}                      # "RELIANCE.NS" -> "INE002A01018", filled by universe()
+INDEX_KEYS = {"^NSEI": "NSE_INDEX|Nifty 50", "^INDIAVIX": "NSE_INDEX|India VIX"}
+UPSTOX = "https://api.upstox.com/v3/historical-candle"
+PACE = {"next": 0.0}           # Upstox allows 500 requests a minute: keep to about 6 a second
 
 
 def http_get(url, timeout=25, headers=None):
@@ -73,7 +77,8 @@ def parse_universe(text):
         sym = (r.get("Symbol") or "").strip()
         if sym:
             rows.append({"symbol": sym + ".NS", "name": (r.get("Company Name") or "").strip(),
-                         "industry": (r.get("Industry") or "").strip()})
+                         "industry": (r.get("Industry") or "").strip(), "isin": (r.get("ISIN Code") or "").strip()})
+            ISIN[sym + ".NS"] = (r.get("ISIN Code") or "").strip()
     return rows
 
 
@@ -137,14 +142,110 @@ def fetch_chart(sym, rng="5d", interval="5m", tries=3, timeout=20):
     return None
 
 
-def fetch_many(symbols, rng, interval, workers=6, pause=0.05, log=print):
+def _pace():
+    with LOCK:
+        now = time.time()
+        wait = PACE["next"] - now
+        PACE["next"] = max(now, PACE["next"]) + 0.17
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _upstox_get(path, tries=4):
+    last = None
+    for attempt in range(tries):
+        _pace()
+        try:
+            doc = json.loads(http_get(UPSTOX + path, headers={"Accept": "application/json"}).decode("utf-8"))
+            if doc.get("status") == "success":
+                return (doc.get("data") or {}).get("candles") or [], None
+            last = str(doc.get("errors") or doc)[:160]
+            break
+        except urllib.error.HTTPError as e:
+            last = "HTTP %d" % e.code
+            if e.code in (429, 500, 502, 503, 504):
+                time.sleep(4.0 * (attempt + 1))
+                continue
+            try:
+                last += " " + e.read().decode("utf-8", "replace")[:160]
+            except Exception:  # noqa: BLE001
+                pass
+            break
+        except Exception as e:  # noqa: BLE001
+            last = "%s: %s" % (type(e).__name__, e)
+            time.sleep(1.0)
+    return None, last
+
+
+def _ts(stamp):
+    import datetime as _d
+    return int(_d.datetime.fromisoformat(stamp).timestamp())
+
+
+def to_chart(sym, candles, granularity):
+    rows = sorted({_ts(c[0]): c for c in candles}.items())
+    step = 300 if granularity == "5m" else 0
+    doc = {"chart": {"result": [{
+        "meta": {"symbol": sym, "dataGranularity": granularity, "source": "upstox",
+                 "regularMarketTime": (rows[-1][0] + step) if rows else None},
+        "timestamp": [t for t, _ in rows],
+        "indicators": {"quote": [{"open": [c[1] for _, c in rows], "high": [c[2] for _, c in rows],
+                                  "low": [c[3] for _, c in rows], "close": [c[4] for _, c in rows],
+                                  "volume": [c[5] for _, c in rows]}]}}], "error": None}}
+    return json.dumps(doc, separators=(",", ":"))
+
+
+def fetch_upstox(sym, rng, interval):
+    """5-minute or daily candles from Upstox's public candle API (no login), as Yahoo-shaped chart text."""
+    import datetime as _d
+    key = INDEX_KEYS.get(sym) or ("NSE_EQ|" + ISIN[sym] if ISIN.get(sym) else None)
+    if not key:
+        return None, "no ISIN for %s" % sym
+    k = urllib.parse.quote(key, safe="")
+    today = (_d.datetime.utcnow() + _d.timedelta(hours=5, minutes=30)).date()
+    days = int(rng.rstrip("dmo")) * (30 if rng.endswith("mo") else 1)
+    candles, err = [], None
+    if interval == "1d":
+        got, err = _upstox_get("/%s/days/1/%s/%s" % (k, today, today - _d.timedelta(days=days + 5)))
+        if got is None:
+            return None, err
+        return to_chart(sym, got, "1d"), None
+    span_end = today
+    start = today - _d.timedelta(days=days + 4)
+    while span_end > start:                       # 1-15 minute candles: at most one month a request
+        span_start = max(start, span_end - _d.timedelta(days=28))
+        got, err = _upstox_get("/%s/minutes/5/%s/%s" % (k, span_end, span_start))
+        if got is None:
+            return None, err
+        candles += got
+        span_end = span_start - _d.timedelta(days=1)
+    got, err2 = _upstox_get("/intraday/%s/minutes/5" % k)
+    if got:
+        candles += got
+    if not candles:
+        return None, err or err2 or "no candles"
+    return to_chart(sym, candles, "5m"), None
+
+
+def fetch_any(sym, rng, interval):
+    text, err = fetch_upstox(sym, rng, interval)
+    if text:
+        return text
+    text = fetch_chart(sym, rng, interval, tries=1)       # Yahoo as a backup (it refuses most cloud servers)
+    if not text:
+        with LOCK:
+            ERRORS.append((sym, "upstox: %s" % err))
+    return text
+
+
+def fetch_many(symbols, rng, interval, workers=4, pause=0.0, log=print):
     """{sym: text} for the symbols Yahoo answered. Stops early when Yahoo refuses everything."""
     out, failed = {}, []
     t0 = time.time()
 
     def one(sym):
         time.sleep(pause)
-        return sym, fetch_chart(sym, rng, interval)
+        return sym, fetch_any(sym, rng, interval)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         for i, (sym, text) in enumerate(ex.map(one, symbols), 1):
@@ -154,9 +255,9 @@ def fetch_many(symbols, rng, interval, workers=6, pause=0.05, log=print):
                 failed.append(sym)
             if i == 20 and not out:
                 for s, err in ERRORS[:5]:
-                    log("  Yahoo failed for %s: %s" % (s, err))
+                    log("  failed %s: %s" % (s, err))
                 ex.shutdown(wait=False, cancel_futures=True)
-                raise SystemExit("Yahoo refused the first 20 charts; stopping (see the errors above)")
+                raise SystemExit("No data source answered the first 20 charts; stopping (see the errors above)")
             if i % 50 == 0 or i == len(symbols):
                 log("  %d/%d charts (%s %s), %d failed, %.0fs" % (i, len(symbols), rng, interval, len(failed),
                                                                     time.time() - t0))
@@ -168,8 +269,10 @@ def fetch_many(symbols, rng, interval, workers=6, pause=0.05, log=print):
 
 # ---------------------------------------------------------------- headlines
 
-def headlines(sym):
-    url = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%s&region=IN&lang=en-IN" % urllib.parse.quote(sym, safe=".-")
+def headlines(sym, name=""):
+    """Google News RSS for the company (same RSS shape the skill's news tool reads)."""
+    q = '"%s" OR "%s share" when:2d' % (name or sym[:-3], sym[:-3]) if sym.endswith(".NS") else sym
+    url = "https://news.google.com/rss/search?q=%s&hl=en-IN&gl=IN&ceid=IN:en" % urllib.parse.quote(q)
     try:
         return http_get(url, timeout=15)
     except Exception:  # noqa: BLE001

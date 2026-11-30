@@ -20,6 +20,7 @@ STOP_RULE = "or_mid"        # stop at the opening-range midpoint
 TARGET_R = 2                # target at 2R
 FLAT_BY = "15:15"           # every day trade is out by 3:15 PM
 REPLAYS = 10000             # time-machine replays per signal
+HISTORY = "90d"             # 5-minute history for the time machine (Upstox has it back to 2022)
 MIN_PRICE = 50.0            # skip stocks under Rs 50
 
 # ---------------------------------------------------------------- the paper portfolio (what "you" would have taken)
