@@ -41,6 +41,9 @@ main{padding:12px 16px}
 .pill{display:inline-block;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;letter-spacing:.04em}
 .buy{background:#dcfce7;color:#15803d}.sell{background:#fee2e2;color:#b91c1c}
 .tag{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:11px;color:var(--muted);margin:2px 4px 0 0}
+.nrow{display:flex;gap:9px;padding:8px 0;border-bottom:1px solid var(--line)}.nrow:last-child{border-bottom:0}.nrow a{color:var(--text);text-decoration:none;font-weight:500}
+.dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:7px;background:#d1d5db}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.tag.sym{color:var(--text);font-weight:600}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px}
 .tag.warn{border-color:#fed7aa;background:#fff7ed;color:#c2410c}.tag.ok{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
 .sig{padding:12px 14px;cursor:pointer}
 .sig .top{display:flex;align-items:center;gap:8px}.sig .sym{font-weight:700;font-size:16px}
@@ -152,14 +155,14 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#d1d5db"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
-const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2"/>'],
+const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2"/>'],
 ["record","Record",'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],["today","Scanner",'<path d="M3 12h4l3-8 4 16 3-8h4"/>'],["about","Rules",'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>']];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,today,sim:psim,record:precord,news,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
-function syncDaySelect(){const sel=$("#day");const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
+function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function syncDaySelect(){const sel=$("#day");sel.style.visibility=S.tab==="news"||S.tab==="about"?"hidden":"";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
 // ---------------------------------------------------------------- morning picks
@@ -209,7 +212,7 @@ function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=
   <div class="card"><h3>Quantity and money (amount on this pick)</h3><table class="num"><tr><th>Amount</th><th>Qty</th><th>Position</th><th>${r&&r.filled?"Net":"Max loss"}</th></tr>
    ${AMOUNTS.map(a=>{const q=share(p,a);const s=r&&r.sim&&r.sim[String(a)];return `<tr${a===S.amount?' style="color:var(--amber)"':""}><td>${inr(a)}</td><td>${q||"–"}</td><td>${q?inr(q*p.trigger):"too pricey"}</td><td class="${r&&r.filled&&s?cls(s.net):"neg"}">${r&&r.filled?(s?sgn(s.net):"–"):(q?"−"+inr(q*p.risk):"–")}</td></tr>`}).join("")}</table>
    <div class="note" style="margin-top:6px">Max loss = shares × risk per share, before charges. Groww intraday charges and ${C.slip}% slippage each side are in every net figure.</div></div>
-  ${p.news&&p.news.length?`<div class="card"><h3>Headlines</h3>${p.news.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a><div class="note">${esc(x.time||"")} ${(x.tags||[]).map(g=>`<span class="tag">${esc(g)}</span>`).join("")}</div></div>`).join("")}</div>`:""}
+  ${p.news&&p.news.length?`<div class="card"><h3>News on ${esc(sym(p.symbol))}</h3>${p.news.map(newsRow).join("")}<div class="note" style="margin-top:6px">Green = good for the stock, red = bad, by simple keyword rules. Read the headline yourself.</div></div>`:'<div class="card note">No news on this stock in the last 36 hours.</div>'}
   ${r&&r.filled?`<a href="#" class="btn" style="display:block;text-align:center;margin-bottom:8px" data-psim="${esc(p.symbol)}">Step by step in the simulator →</a>`:""}
   <button class="btn" style="width:100%" data-close>Close</button>`}
 function pickChart(p,w=340,h=170){const c=p.result.closes,lv=[...c,p.stop,p.target,p.trigger],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
@@ -363,32 +366,44 @@ function record(){const R=S.record;if(!R||!R.days||!R.days.length)return'<div cl
    ${S.index.days.slice().reverse().map(x=>`<tr data-day="${x.date}" style="cursor:pointer"><td>${esc(x.date.slice(5))}${x.backfill?' <span class="dim">b</span>':""}</td><td class="${cls(x.nifty_pct)}">${pct(x.nifty_pct,2)}</td><td>${x.trades[String(S.amount)]}</td><td class="${cls(x.net[String(S.amount)])}">${sgn(x.net[String(S.amount)])}</td></tr>`).join("")}</table>
    <div class="note" style="margin-top:6px">b = backfilled from Yahoo history.</div></div>`}
 
-function news(){const d=doc();if(!d)return'<div class="empty">No day loaded.</div>';const items=d.signals.filter(s=>s.news&&s.news.length);
-  if(!items.length)return `<div class="empty">${d.backfill?"Backfilled days have no headlines.":"No headlines on today's setups."}</div>`;
-  const seen=new Set();return items.filter(s=>!seen.has(s.symbol)&&seen.add(s.symbol)).map(s=>`<div class="card"><div class="row"><b>${esc(sym(s.symbol))}</b>${s.results_news?'<span class="tag warn">results in the news</span>':""}</div>
-  ${s.news.map(n=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="note">${esc(n.time||"")} ${(n.tags||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div></div>`).join("")}</div>`).join("")}
+const SENT={1:["good","ok"],"-1":["bad","bad"],0:["",""]};
+function newsRow(n,withStocks){const st=SENT[String(n.sentiment||0)]||SENT[0];
+  return `<div class="nrow"><i class="dot ${st[1]}"></i><div><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>
+  <div class="note">${esc(n.source||"")}${n.time?" · "+esc(n.time):""} ${withStocks?(n.stocks||[]).map(x=>`<span class="tag sym">${esc(x)}</span>`).join(""):""}${(n.tags||[]).map(g=>`<span class="tag">${esc(g)}</span>`).join("")}</div></div></div>`}
+function newsTab(){const d=S.news;if(!d)return'<div class="empty">The news appears after the next run (evening ~4 PM or morning ~8:15 AM).</div>';
+  const f=S.nfilter||"all",pick=pdoc(),mine=new Set(pick?pick.picks.map(p=>sym(p.symbol)):[]);
+  const keep=n=>f==="all"||(f==="good"&&n.sentiment>0)||(f==="bad"&&n.sentiment<0)||(f==="filings"&&n.kind!=="news"&&n.kind!=="macro"&&n.kind!=="global")||(f==="picks"&&(n.stocks||[]).some(x=>mine.has(x)));
+  const co=d.company.filter(keep),ok=d.feeds.filter(x=>x.ok).length;
+  return `<div class="card"><div class="row"><h3 style="margin:0">Market news</h3><span class="note">${esc(new Date(d.fetched_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}))}</span></div>
+   <div class="note" style="margin-top:4px">${d.counts.items} stories from ${ok} of ${d.feeds.length} sources (NSE filings, Economic Times, Moneycontrol, Mint, Business Standard, BusinessLine, CNBC-TV18, CNBC, Google News); ${d.counts.company} name a Nifty 500 company.</div></div>
+  ${d.results_today&&d.results_today.length?`<div class="card"><h3>Results / board meetings on ${esc(fmtDay(d.for))}</h3><div>${d.results_today.map(x=>`<span class="tag warn">${esc(x)}</span>`).join("")}</div><div class="note" style="margin-top:6px">These are never picked that day: results can gap the price past any stop.</div></div>`:""}
+  ${pick&&pick.news_skipped&&pick.news_skipped.length?`<div class="card"><h3>Left out of the picks because of news</h3><table>${pick.news_skipped.map(x=>`<tr><td><b>${esc(sym(x.symbol))}</b> ${side(x.side)}</td><td>${esc(x.why)}</td></tr>`).join("")}</table></div>`:""}
+  <div class="chips">${[["all","All"],["picks","My picks"],["good","Good"],["bad","Bad"],["filings","NSE filings"]].map(([k,l])=>`<button class="chip ${f===k?"on":""}" data-nf="${k}">${l}</button>`).join("")}</div>
+  <div class="card"><h3>Companies</h3>${co.length?co.map(n=>newsRow(n,true)).join(""):'<div class="note">Nothing here.</div>'}</div>
+  ${f==="all"?`<div class="card"><h3>Markets &amp; economy</h3>${d.market.map(n=>newsRow(n,false)).join("")||'<div class="note">Nothing yet.</div>'}</div>`:""}
+  <div class="card"><h3>Sources</h3><table>${d.feeds.map(x=>`<tr><td>${esc(x.feed)}</td><td class="${x.ok?"pos":"neg"}">${x.ok?x.items+" new":"not reachable"}</td></tr>`).join("")}</table></div>`}
 
 function about(){return `<div class="card"><h3>What Tradingg does</h3>
   <p><b>Every evening (~4 PM)</b> it reads all Nifty 500 stocks and picks the ${10} best for the next morning: <b>BUY</b> if the price breaks above yesterday's high, <b>SHORT</b> if it breaks below yesterday's low, with the exact entry, stop loss and target for Groww.</p>
-  <p><b>Every morning (~8:15 AM)</b> it re-checks the headlines on those picks. The prices never change.</p>
+  <p><b>Every morning (~8:15 AM)</b> it re-reads all the news (NSE filings and the business news sites) and flags any pick that the overnight news goes against. The prices never change.</p>
   <p><b>After the close</b> it checks every pick on the real 5-minute prices (right, wrong or not triggered) and works out the profit or loss for ₹10k–₹50k after Groww's charges.</p>
   <p class="note">Nothing is ever bought or sold for you. This is a paper test of the rules before you risk money.</p></div>
   <div class="card"><h3>How a stock is chosen</h3><table><tr><td>The rule</td><td>break of yesterday's high (buy) or low (short)</td></tr>
   <tr><td>Track record on the stock</td><td>the same rule replayed on its last ~40 sessions: must have traded 6+ times and made money after costs</td></tr>
   <tr><td>Trend</td><td>above or below the 20-day average, 20-day highs or lows, bull flags (day-trader-skill scanner)</td></tr>
   <tr><td>Yesterday's close</td><td>near the high helps a buy, near the low helps a short</td></tr><tr><td>Nifty</td><td>yesterday's direction</td></tr>
-  <tr><td>News</td><td>results/earnings headlines: skipped</td></tr><tr><td>Liquidity</td><td>₹20 crore+ traded a day, price above ₹50</td></tr></table></div>
+  <tr><td>News</td><td>NSE filings + 8 news sites + Google News. Results or board meeting due: skipped. Two or more stories against the side: skipped. Stories backing the side: ranked higher.</td></tr><tr><td>Liquidity</td><td>₹20 crore+ traded a day, price above ₹50</td></tr></table></div>
   <div class="card"><h3>The order</h3><table><tr><td>Entry</td><td>SL order: trigger just past yesterday's high/low, limit a little beyond</td></tr><tr><td>Stop loss</td><td>half the average daily range (0.5%–2%)</td></tr>
   <tr><td>Target</td><td>2× the risk</td></tr><tr><td>Gap past the limit at 9:15</td><td>skip the trade</td></tr><tr><td>Not filled by 2:30 PM</td><td>cancel</td></tr><tr><td>Out by</td><td>3:15 PM, win or lose</td></tr>
   <tr><td>Money</td><td>the amount is <b>per pick</b> (₹10k on each), ×${C.lev} intraday leverage</td></tr>
   <tr><td>Market mood</td><td>Nifty above a rising 20-day average: buys only · below a falling one: shorts only · else both · India VIX 20+: top 5 only</td></tr></table></div>
   <div class="card"><h3>Groww intraday charges used</h3><table><tr><td>Brokerage</td><td>₹20 or 0.1% per order, lower; min ₹5</td></tr><tr><td>STT</td><td>0.025% sell side</td></tr><tr><td>NSE transaction</td><td>0.00297% both sides</td></tr><tr><td>SEBI + IPFT</td><td>0.0001% + 0.0001%</td></tr><tr><td>Stamp duty</td><td>0.003% buy side</td></tr><tr><td>GST</td><td>18% on brokerage + exchange + SEBI</td></tr><tr><td>Slippage</td><td>${C.slip}% each side</td></tr></table></div>
   <div class="card"><h3>Scanner tab</h3><p class="note">The day-trader-skill's own opening-range breakout scan of the finished session, with 10,000 time-machine replays per setup. It's for learning; the picks are the plan.</p></div>
-  <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. No method wins every day. Paper results are kinder than real ones. Data: Upstox's public NSE candles; news: Google News. Not investment advice.</p></div>`}
+  <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. No method wins every day. Paper results are kinder than real ones. Data: Upstox's public NSE candles; news: NSE's official RSS feeds, Economic Times, Moneycontrol, Mint, Business Standard, BusinessLine, CNBC-TV18, CNBC and Google News. Not investment advice.</p></div>`}
 
 // ---------------------------------------------------------------- events
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;view()}
   else if(t.dataset.amt){S.amount=+t.dataset.amt;store("amount",S.amount);view()}
@@ -403,6 +418,7 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.pick){const p=pdoc().picks.find(x=>x.symbol===t.dataset.pick);if(p){$("#panel").innerHTML=pickDetail(p);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}}
   else if(t.dataset.psim){e.preventDefault();S.simSig=t.dataset.psim;closeSheet();S.tab="sim";view()}
   else if(t.dataset.split){S.split=t.dataset.split==="1";view()}
+  else if(t.dataset.nf){S.nfilter=t.dataset.nf;view()}
   else if(t.dataset.pday){await loadPicks(t.dataset.pday);S.tab="picks";view()}
 });
 document.addEventListener("change",async e=>{if(e.target.id==="day"){if(e.target.dataset.kind==="picks")await loadPicks(e.target.value);else await loadDay(e.target.value);view()}
@@ -415,7 +431,7 @@ async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".jso
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
 async function boot(){
   const safe=p=>get(p).catch(()=>null);
-  [S.index,S.record,S.pidx,S.prec,S.research]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json")]);
+  [S.index,S.record,S.pidx,S.prec,S.research,S.news]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();

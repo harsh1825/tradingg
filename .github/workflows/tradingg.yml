@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "evening, morning, backfill, rebuild or probe"
+        description: "evening, morning, backfill, research, news, rebuild or probe"
         default: evening
       date:
         description: "evening only: YYYY-MM-DD (empty = today in IST)"

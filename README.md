@@ -23,7 +23,7 @@ Nifty 500 stocks, then publishes the results to an iPhone web app:
   (results/earnings headlines are skipped). Rs 20 crore+ daily turnover.
 - Money: the amount is split equally across the 10 picks at 5x intraday leverage.
 
-Data: Upstox's public NSE candle API (no login); headlines: Google News.
+Data: Upstox's public NSE candle API (no login). News (engine/newsfeed.py): NSE's official RSS feeds (announcements, board meetings, financial results, corporate actions, insider trading), Economic Times, Moneycontrol, Mint, Business Standard, BusinessLine, CNBC-TV18, CNBC and Google News per stock. Stocks with results or a board meeting due are skipped; two or more stories against the side skip a pick; stories backing it rank it higher. The app's News tab shows it all (data/news.json).
 
 Settings live in `engine/config.py`.
 

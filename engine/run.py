@@ -18,13 +18,14 @@ import sys
 import time
 import urllib.request
 
-from . import config, day as D, market, record, sim, picks as P
+from . import config, day as D, market, newsfeed, record, sim, picks as P
 from .skills import entry
 
 ROOT = market.ROOT
 DATA = os.path.join(ROOT, "data")
 DAYS = os.path.join(DATA, "days")
 CACHE = os.path.join(ROOT, ".cache")
+NEWS = os.path.join(DATA, "news.json")
 
 
 def log(msg):
@@ -192,13 +193,43 @@ def setup(a):
             "nifty": nifty, "vix": vix}
 
 
-def news_fn(env):
+def news_fn(env, day):
+    """Reads every feed once (NSE filings + the business news sites), writes data/news.json for the app,
+    and returns get(sym, name) -> (items, results_due, sentiment) that adds Google News per stock."""
     if env["offline"] is not None:
         return None
+    rows = [{"symbol": s, "name": env["info"].get(s, {}).get("name", "")} for s in env["syms"]]
+    return stock_news(rows, day)
+
+
+def stock_news(rows, day):
     now = entry.utc_now()
+    feed, status = newsfeed.collect(rows, log=log)
+    meets = newsfeed.results_on(feed, day)
+    doc = newsfeed.market_doc(feed, status, day)
+    doc["results_today"] = sorted(s[:-3] for s in meets)
+    save_json(NEWS, doc)
+    if meets:
+        log("Board meetings for results on %s: %s" % (day, ", ".join(sorted(s[:-3] for s in meets))))
 
     def get(sym, name):
-        return D.headlines_for(sym, name, market.headlines(sym, name), now)
+        g, results = D.headlines_for(sym, name, market.headlines(sym, name), now)
+        mine, _ = newsfeed.for_stock(feed, sym)
+        for it in mine:
+            if it["kind"] == "results" and it["time"]:
+                age = (now.replace(tzinfo=None) - datetime.datetime.fromisoformat(it["time"][:-1])).total_seconds() / 3600
+                results = results or age <= 24
+        items, seen, sent = [], set(), 0
+        for x in [newsfeed.short(it) for it in mine] + [dict(x, source="Google News") for x in g]:
+            k = "".join(ch for ch in x["title"].lower() if ch.isalnum())[:80]
+            if k in seen:
+                continue
+            seen.add(k)
+            if "sentiment" not in x:
+                x["sentiment"] = newsfeed.score(x["title"])[0]
+            sent += x["sentiment"]
+            items.append(x)
+        return items[:8], bool(results or sym in meets), sent
     return get
 
 
@@ -233,7 +264,7 @@ def orb_day(env, day, replays, with_news, backfill=False):
 
 def make_picks(env, day, with_news):
     doc = P.choose(day, env["syms"], env["info"], env["sessions"], env["nifty"],
-                   news=news_fn(env) if with_news else None, top=config.PICKS_PER_DAY, vix=env["vix"])
+                   news=news_fn(env, day) if with_news else None, top=config.PICKS_PER_DAY, vix=env["vix"])
     doc["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["news_checked"] = bool(with_news and env["offline"] is None)
     for p in doc["picks"]:
@@ -290,12 +321,19 @@ def run_morning(a):
         log("No picks for %s" % day)
         return 0
     doc = load_json(path)
-    now = entry.utc_now()
+    get = stock_news(market.universe(log)[0], day)
     for p in doc["picks"]:
-        items, results = D.headlines_for(p["symbol"], p["name"], market.headlines(p["symbol"], p["name"]), now)
-        p["news"] = items
-        if results and "Results/earnings in today's news: think twice" not in p.get("flags", []):
-            p.setdefault("flags", []).append("Results/earnings in today's news: think twice")
+        items, results, sent = get(p["symbol"], p["name"])
+        p["news"], p["news_score"] = items, sent
+        flags = [f for f in p.get("flags", []) if not f.startswith(("Results", "News "))]
+        if results:
+            flags.append("Results / board meeting due: skip this one today")
+        against = -sent if p["side"] == "buy" else sent
+        if against >= 2:
+            flags.append("News overnight points the other way: skip this one today")
+        elif against == 1:
+            flags.append("News one item points the other way: read it before placing")
+        p["flags"] = flags
     doc["news_checked_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     save_json(path, doc)
     rebuild()
@@ -344,7 +382,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -363,6 +401,9 @@ def main(argv=None):
         return run_backfill(a)
     if a.mode == "probe":
         return run_probe()
+    if a.mode == "news":
+        stock_news(market.universe(log)[0], P.next_session(today_ist()) if entry.to_eastern(entry.utc_now()).time() >= datetime.time(15, 30) else today_ist())
+        return 0
     if a.mode == "research":
         from . import research
         return research.run(a)

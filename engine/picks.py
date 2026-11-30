@@ -305,20 +305,33 @@ def choose(day, stocks, info, sessions, nifty, news=None, top=10, vix=None):
         if not found:
             counts["no_edge"] += 1
     ranked = rank(cands, md, len(cands) or 1)
-    picks = []
-    for cnd in ranked:
-        flags, items = [], []
+    cap = min(top, md["max_picks"])
+    picks, skipped = [], []
+    for cnd in (ranked[:cap * 3] if news is not None else ranked[:cap]):
+        flags, items, sent = [], [], 0
         if news is not None:
-            items, results = news(cnd["symbol"], cnd["name"])
+            items, results, sent = news(cnd["symbol"], cnd["name"])
+            against = -sent if cnd["side"] == "buy" else sent
             if results:
+                skipped.append({"symbol": cnd["symbol"], "side": cnd["side"], "why": "results / board meeting due"})
                 continue
-        cnd["news"], cnd["flags"] = items, flags
-        cnd["rank"] = len(picks) + 1
+            if against >= 2:
+                skipped.append({"symbol": cnd["symbol"], "side": cnd["side"], "why": "news points the other way"})
+                continue
+            if against <= -1:
+                cnd["score"] = round(cnd["score"] + 0.02 * min(2, -against), 4)
+                cnd["reasons"].append("Fresh news backs this side (%d item%s)" % (-against, "" if against == -1 else "s"))
+            elif against == 1:
+                cnd["score"] = round(cnd["score"] - 0.02, 4)
+                flags.append("One news item points the other way: read it before placing")
+        cnd["news"], cnd["flags"], cnd["news_score"] = items, flags, sent
         picks.append(cnd)
-        if len(picks) >= min(top, md["max_picks"]):
-            break
+    picks = sorted(picks, key=lambda x: -x["score"])[:cap]
+    for i, cnd in enumerate(picks):
+        cnd["rank"] = i + 1
     return {"date": day.isoformat(), "based_on": nd[-1][0].isoformat() if nd else None,
             "nifty_prev_pct": nifty_prev, "mood": md, "counts": dict(counts, candidates=len(cands)), "picks": picks,
+            "news_skipped": skipped,
             "rules": {"entry": "SL-limit order at the trigger: buy above yesterday's high / short below yesterday's low",
                       "live": "9:15 AM to 2:30 PM (cancel if not filled)", "stop": "half the average daily range (0.5%-2%)",
                       "target": "%dx the risk" % config.TARGET_R, "exit": "everything out by 3:15 PM",
