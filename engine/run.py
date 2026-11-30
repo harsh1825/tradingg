@@ -198,6 +198,21 @@ def run_backfill(a):
     return 0
 
 
+def run_probe():
+    """Can this machine reach NSE and Yahoo? Writes nothing."""
+    rows = market.universe(log)[0]
+    syms = [config.NIFTY] + [r["symbol"] for r in rows[:5]]
+    for rng in ("5d", "60d"):
+        t0 = time.time()
+        got, failed = market.fetch_many(syms, rng, "5m", log=log)
+        log("%s: %d of %d answered in %.1fs; failed %s" % (rng, len(got), len(syms), time.time() - t0, failed))
+        for s, t in list(got.items())[:2]:
+            sess = D.sessions_of(t, s)[1]
+            log("  %s: %d sessions, last %s with %d bars" % (s, len(sess), max(sess) if sess else "-",
+                                                         len(sess[max(sess)]) if sess else 0))
+    return 0
+
+
 def tmmin():
     from .skills import tm
     return tm.MIN_SESSIONS
@@ -205,7 +220,7 @@ def tmmin():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg daily run")
-    ap.add_argument("mode", choices=["daily", "backfill", "rebuild"])
+    ap.add_argument("mode", choices=["daily", "backfill", "rebuild", "probe"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -217,6 +232,8 @@ def main(argv=None):
         return run_daily(a)
     if a.mode == "backfill":
         return run_backfill(a)
+    if a.mode == "probe":
+        return run_probe()
     rebuild()
     return 0
 
