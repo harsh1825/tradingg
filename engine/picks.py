@@ -142,10 +142,24 @@ def done(p, fill, fill_t, exit_p, exit_t, why):
             "exit_time": exit_t, "reason": why, "R": round(move / p["risk"], 2), "move_pct": round(100 * move / fill, 3)}
 
 
+def summarize(rs, tested):
+    """Per-trade net R values -> the history numbers a pick is ranked by."""
+    avg = sum(rs) / len(rs) if rs else None
+    fills = len(rs)
+    return {"days": tested, "fills": fills, "wins": sum(1 for x in rs if x > 0),
+            "win_rate": round(100 * sum(1 for x in rs if x > 0) / fills, 1) if rs else None,
+            "avg_R": round(avg, 3) if avg is not None else None,
+            "score": (avg * fills / (fills + 8)) if avg is not None else None}
+
+
+def net_r(r, p):
+    return r["R"] - (0.0009 * r["entry"]) / p["risk"]        # charges + slippage, in R
+
+
 def history(days_sorted, sess, upto, side, n=60):
     """The same rule replayed on this stock's own sessions before `upto` (each with its own prior days)."""
     idx = [i for i, d in enumerate(days_sorted) if d[0] < upto]
-    rs, fills, tested = [], 0, 0
+    rs, tested = [], 0
     for i in idx[-n:]:
         p = plan(days_sorted[:i], side)
         if not p:
@@ -154,24 +168,112 @@ def history(days_sorted, sess, upto, side, n=60):
         r = play(p, sess[days_sorted[i][0]])
         if not r or not r.get("filled"):
             continue
-        fills += 1
-        cost_r = (0.0009 * r["entry"]) / p["risk"]        # charges + slippage, in R
-        rs.append(r["R"] - cost_r)
-    avg = sum(rs) / len(rs) if rs else None
-    return {"days": tested, "fills": fills, "wins": sum(1 for x in rs if x > 0),
-            "win_rate": round(100 * sum(1 for x in rs if x > 0) / len(rs), 1) if rs else None,
-            "avg_R": round(avg, 3) if avg is not None else None,
-            "score": (avg * fills / (fills + 8)) if avg is not None else None}
+        rs.append(net_r(r, p))
+    return summarize(rs, tested)
+
+
+# ---------------------------------------------------------------- market mood (known before 9:15)
+
+def mood(nifty_days, vix_prev=None):
+    """Nifty's daily closes before the day (oldest first) + India VIX's last close ->
+    which sides the picks may take and how many picks."""
+    closes = [x[4] for x in nifty_days]
+    out = {"trend": "unknown", "sides": ["buy", "sell"], "max_picks": config.PICKS_PER_DAY, "vix": vix_prev}
+    if len(closes) >= 26:
+        ma20 = sum(closes[-20:]) / 20
+        ma20_then = sum(closes[-25:-5]) / 20
+        c = closes[-1]
+        slope = 100 * (ma20 / ma20_then - 1)
+        out.update(nifty_close=round(c, 2), ma20=round(ma20, 2), slope_pct=round(slope, 2),
+                   vs_ma20_pct=round(100 * (c / ma20 - 1), 2))
+        if c > ma20 and ma20 > ma20_then:
+            out["trend"], out["sides"] = "up", ["buy"]
+        elif c < ma20 and ma20 < ma20_then:
+            out["trend"], out["sides"] = "down", ["sell"]
+        else:
+            out["trend"] = "sideways"
+    if config.MOOD_FILTER is False:
+        out["sides"] = ["buy", "sell"]
+    if vix_prev is not None and vix_prev >= config.VIX_HIGH:
+        out["max_picks"] = config.PICKS_WHEN_VIX_HIGH
+    words = {"up": "Nifty is in an uptrend (above a rising 20-day average): BUY picks only",
+             "down": "Nifty is in a downtrend (below a falling 20-day average): SHORT picks only",
+             "sideways": "Nifty is sideways: both BUY and SHORT picks", "unknown": "Not enough Nifty history: both sides"}
+    out["text"] = words[out["trend"]] + (". India VIX %.1f is high: only %d picks" % (vix_prev, out["max_picks"])
+                                         if vix_prev is not None and vix_prev >= config.VIX_HIGH else "")
+    return out
+
+
+def context(before, side, nifty_prev):
+    """(bonus, reasons, daily setups) from the stock's own recent days."""
+    closes = [x[4] for x in before]
+    tags, nums = scan.find_setups(closes) if len(closes) >= 30 else ([], {})
+    _, o, h, l, cl, v = before[-1]
+    pos = (cl - l) / (h - l) if h > l else 0.5
+    ma20 = nums.get("ma20")
+    low20 = min(x[3] for x in before[-21:-1])
+    reasons, bonus = [], 0.0
+    if side == "buy":
+        if pos >= 0.7:
+            bonus += 0.03
+            reasons.append("Closed near yesterday's high (strength into the close)")
+        if ma20 and cl > ma20:
+            bonus += 0.03
+            reasons.append("Above its 20-day average (uptrend)")
+        for tg, txt in (("breakout_20d", "Fresh 20-day closing high"), ("bull_flag", "Bull flag: strong run, tight last 5 days"),
+                        ("reclaim_ma20", "Just climbed back above the 20-day average")):
+            if tg in tags:
+                bonus += 0.03
+                reasons.append(txt)
+        if nifty_prev is not None and nifty_prev > 0:
+            bonus += 0.01
+    else:
+        if pos <= 0.3:
+            bonus += 0.03
+            reasons.append("Closed near yesterday's low (weakness into the close)")
+        if ma20 and cl < ma20:
+            bonus += 0.03
+            reasons.append("Below its 20-day average (downtrend)")
+        if cl < low20:
+            bonus += 0.03
+            reasons.append("Fresh 20-day closing low")
+        if nifty_prev is not None and nifty_prev < 0:
+            bonus += 0.01
+    return bonus, reasons, tags
+
+
+def tradable(before):
+    """(ok, why, turnover in Rs crore a day)."""
+    c = before[-1][4]
+    if c < config.MIN_PRICE:
+        return False, "too_cheap", 0
+    turnover = sum(x[4] * x[5] for x in before[-20:]) / 20 / 1e7
+    if turnover < config.MIN_TURNOVER_CR:
+        return False, "thin", turnover
+    return True, "", turnover
+
+
+def rank(cands, md, top):
+    """Best side per stock among the sides the mood allows, highest score first, at most the mood's cap."""
+    best = {}
+    for c in cands:
+        if c["side"] not in md["sides"]:
+            continue
+        if c["symbol"] not in best or c["score"] > best[c["symbol"]]["score"]:
+            best[c["symbol"]] = c
+    return sorted(best.values(), key=lambda x: -x["score"])[:min(top, md["max_picks"])]
 
 
 # ---------------------------------------------------------------- choosing the day's picks
 
-def choose(day, stocks, info, sessions, nifty, news=None, top=10):
+def choose(day, stocks, info, sessions, nifty, news=None, top=10, vix=None):
     """The picks for `day`, from everything known before it opens."""
     cands = []
-    nd = daily(nifty) if nifty else []
-    nd = [x for x in nd if x[0] < day]
+    nd = [x for x in (daily(nifty) if nifty else []) if x[0] < day]
     nifty_prev = round(100 * (nd[-1][4] / nd[-2][4] - 1), 2) if len(nd) >= 2 else None
+    vd = sorted(d for d in (vix or {}) if d < day)
+    vix_prev = round(vix[vd[-1]][-1]["c"], 2) if vd else None
+    md = mood(nd, vix_prev)
     counts = {"stocks": len(stocks), "usable": 0, "too_cheap": 0, "thin": 0, "no_edge": 0}
     for sym in stocks:
         sess = sessions.get(sym) or {}
@@ -180,21 +282,11 @@ def choose(day, stocks, info, sessions, nifty, news=None, top=10):
         if len(before) < 35:
             continue
         counts["usable"] += 1
-        c = before[-1][4]
-        if c < config.MIN_PRICE:
-            counts["too_cheap"] += 1
+        ok, why, turnover = tradable(before)
+        if not ok:
+            counts[why] += 1
             continue
-        turnover = sum(x[4] * x[5] for x in before[-20:]) / 20 / 1e7          # Rs crore a day
-        if turnover < config.MIN_TURNOVER_CR:
-            counts["thin"] += 1
-            continue
-        closes = [x[4] for x in before]
-        tags, nums = scan.find_setups(closes) if len(closes) >= 30 else ([], {})
-        _, o, h, l, cl, v = before[-1]
-        pos = (cl - l) / (h - l) if h > l else 0.5
-        ma20 = nums.get("ma20")
-        low20 = min(x[3] for x in before[-21:-1])
-        best = None
+        found = False
         for side in ("buy", "sell"):
             p = plan(before, side)
             if not p:
@@ -202,64 +294,35 @@ def choose(day, stocks, info, sessions, nifty, news=None, top=10):
             hist = history(days, sess, day, side)
             if hist["fills"] < config.MIN_HISTORY_FILLS or hist["score"] is None or hist["score"] <= 0:
                 continue
-            reasons, bonus = [], 0.0
-            reasons.append("Same rule on this stock, last %d sessions: %d trades, %s%% won, avg %+.2fR after costs"
+            bonus, reasons, tags = context(before, side, nifty_prev)
+            reasons.insert(0, "Same rule on this stock, last %d sessions: %d trades, %s%% won, avg %+.2fR after costs"
                            % (hist["days"], hist["fills"], hist["win_rate"], hist["avg_R"]))
-            if side == "buy":
-                if pos >= 0.7:
-                    bonus += 0.03
-                    reasons.append("Closed near yesterday's high (strength into the close)")
-                if ma20 and cl > ma20:
-                    bonus += 0.03
-                    reasons.append("Above its 20-day average (uptrend)")
-                for tg, txt in (("breakout_20d", "Fresh 20-day closing high"), ("bull_flag", "Bull flag: strong run, tight last 5 days"),
-                                ("reclaim_ma20", "Just climbed back above the 20-day average")):
-                    if tg in tags:
-                        bonus += 0.03
-                        reasons.append(txt)
-                if nifty_prev is not None and nifty_prev > 0:
-                    bonus += 0.01
-            else:
-                if pos <= 0.3:
-                    bonus += 0.03
-                    reasons.append("Closed near yesterday's low (weakness into the close)")
-                if ma20 and cl < ma20:
-                    bonus += 0.03
-                    reasons.append("Below its 20-day average (downtrend)")
-                if cl < low20:
-                    bonus += 0.03
-                    reasons.append("Fresh 20-day closing low")
-                if nifty_prev is not None and nifty_prev < 0:
-                    bonus += 0.01
-            score = hist["score"] + bonus
-            if not best or score > best["score"]:
-                best = dict(p, symbol=sym, name=info.get(sym, {}).get("name", ""),
-                            industry=info.get(sym, {}).get("industry", ""), hist=hist, score=round(score, 4),
-                            reasons=reasons, setups=tags, turnover_cr=round(turnover, 1))
-        if best:
-            cands.append(best)
-        else:
+            cands.append(dict(p, symbol=sym, name=info.get(sym, {}).get("name", ""),
+                              industry=info.get(sym, {}).get("industry", ""), hist=hist,
+                              score=round(hist["score"] + bonus, 4), reasons=reasons, setups=tags,
+                              turnover_cr=round(turnover, 1)))
+            found = True
+        if not found:
             counts["no_edge"] += 1
-    cands.sort(key=lambda x: -x["score"])
+    ranked = rank(cands, md, len(cands) or 1)
     picks = []
-    for cnd in cands:
+    for cnd in ranked:
         flags, items = [], []
         if news is not None:
             items, results = news(cnd["symbol"], cnd["name"])
             if results:
-                flags.append("Results/earnings in the news: skipped")
                 continue
         cnd["news"], cnd["flags"] = items, flags
         cnd["rank"] = len(picks) + 1
         picks.append(cnd)
-        if len(picks) >= top:
+        if len(picks) >= min(top, md["max_picks"]):
             break
-    return {"date": day.isoformat(), "based_on": max((x[0] for x in daily(nifty) if x[0] < day), default=None),
-            "nifty_prev_pct": nifty_prev, "counts": dict(counts, candidates=len(cands)), "picks": picks,
+    return {"date": day.isoformat(), "based_on": nd[-1][0].isoformat() if nd else None,
+            "nifty_prev_pct": nifty_prev, "mood": md, "counts": dict(counts, candidates=len(cands)), "picks": picks,
             "rules": {"entry": "SL-limit order at the trigger: buy above yesterday's high / short below yesterday's low",
                       "live": "9:15 AM to 2:30 PM (cancel if not filled)", "stop": "half the average daily range (0.5%-2%)",
                       "target": "%dx the risk" % config.TARGET_R, "exit": "everything out by 3:15 PM",
-                      "split": "the amount is split equally across the %d picks, x%d intraday leverage" % (top, config.LEVERAGE)}}
+                      "money": "the amount is per pick, x%d intraday leverage" % config.LEVERAGE}}
 
 
 # ---------------------------------------------------------------- the evening report card
@@ -280,11 +343,12 @@ def grade(doc, sess_by_sym, top=10):
             p["result"] = {"filled": False, "status": (r or {}).get("status") or "not triggered",
                            "day_high": day_hl[0], "day_low": day_hl[1], "open": round(bars[0]["o"], 2)}
             continue
-        r["status"] = "right" if r["R"] > 0 else "wrong"
+        r["net_R"] = round(net_r(r, p), 2)
+        r["status"] = "right" if r["net_R"] > 0 else "wrong"      # right = made money after charges
         r["day_high"], r["day_low"] = day_hl
         r["sim"] = {}
         for a in config.AMOUNTS:
-            s = sim.trade({"side": p["side"], "entry": r["entry"], "outcome": {"exit": r["exit"]}}, a / n)
+            s = sim.trade({"side": p["side"], "entry": r["entry"], "outcome": {"exit": r["exit"]}}, a)
             r["sim"][str(a)] = s
             t = totals[str(a)]
             if s:

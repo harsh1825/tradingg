@@ -3,8 +3,9 @@
 from . import config
 
 
-def amount_stats(days, amount):
-    """days: [(date, portfolio for this amount)] oldest first."""
+def amount_stats(days, amount, capital=None):
+    """days: [(date, portfolio for this amount)] oldest first. capital: what the % figures are of."""
+    capital = capital or amount
     curve, cum, peak, max_dd = [], 0.0, 0.0, 0.0
     wins, losses, streak, worst_streak = [], [], 0, 0
     day_nets, trades_n, charges = [], 0, 0.0
@@ -29,11 +30,11 @@ def amount_stats(days, amount):
     traded_days = [x for x in day_nets if x[1] != 0]
     return {
         "amount": amount, "days": len(days), "trades": trades_n, "net": round(cum, 2),
-        "return_pct": round(100 * cum / amount, 2), "win_rate": round(100 * len(wins) / trades_n, 1) if trades_n else None,
+        "return_pct": round(100 * cum / capital, 2), "capital": capital, "win_rate": round(100 * len(wins) / trades_n, 1) if trades_n else None,
         "avg_win": round(gross_win / len(wins), 2) if wins else None,
         "avg_loss": round(-gross_loss / len(losses), 2) if losses else None,
         "profit_factor": pf_ratio, "max_drawdown": round(max_dd, 2),
-        "max_drawdown_pct": round(100 * max_dd / amount, 2), "losing_streak": worst_streak,
+        "max_drawdown_pct": round(100 * max_dd / capital, 2), "losing_streak": worst_streak,
         "charges": round(charges, 2),
         "best_day": max(traded_days, key=lambda x: x[1]) if traded_days else None,
         "worst_day": min(traded_days, key=lambda x: x[1]) if traded_days else None,
@@ -52,7 +53,7 @@ def checklist(st):
         ("Profitable after all charges", st["net"] > 0, "net Rs %s" % format(round(st["net"]), ",")),
         ("Profit factor %.1f or better (rupees won / rupees lost)" % c["min_profit_factor"],
          pf is not None and pf >= c["min_profit_factor"], "now %s" % (pf if pf is not None else "-")),
-        ("Worst drawdown under %d%% of the amount" % c["max_drawdown_pct"],
+        ("Worst drawdown under %d%% of the money in use" % c["max_drawdown_pct"],
          st["max_drawdown_pct"] <= c["max_drawdown_pct"] and st["trades"] > 0, "worst %.1f%%" % st["max_drawdown_pct"]),
         ("No more than %d losing trades in a row" % c["max_losing_streak"],
          st["losing_streak"] <= c["max_losing_streak"] and st["trades"] > 0, "worst %d" % st["losing_streak"]),

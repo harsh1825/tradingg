@@ -16,6 +16,9 @@ on:
       date:
         description: "evening only: YYYY-MM-DD (empty = today in IST)"
         default: ""
+      args:
+        description: "extra options, e.g. --skip-scanner --force"
+        default: ""
 
 permissions:
   contents: write
@@ -56,7 +59,7 @@ jobs:
           if [ "$MODE" = "evening" ] && [ -n "$DATE" ]; then
             python -m engine.run evening --date "$DATE" --force
           else
-            python -m engine.run "$MODE"
+            python -m engine.run "$MODE" ${{ github.event.inputs.args }}
           fi
       - name: Save the price history for next time
         if: always()

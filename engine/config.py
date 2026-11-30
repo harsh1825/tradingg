@@ -27,6 +27,10 @@ MIN_PRICE = 50.0            # skip stocks under Rs 50
 MIN_TURNOVER_CR = 20.0      # morning picks: at least Rs 20 crore traded a day (easy fills)
 MIN_HISTORY_FILLS = 6       # morning picks: the rule must have traded at least 6 times on the stock
 PICKS_PER_DAY = 10
+MOOD_FILTER = True          # uptrend: buys only, downtrend: shorts only (Nifty vs a rising/falling 20-day average)
+VIX_HIGH = 20.0             # India VIX at or above this ...
+PICKS_WHEN_VIX_HIGH = 5     # ... means only the top 5 picks
+RESEARCH_DAYS = 250         # the proof test: about a year of trading days
 
 # ---------------------------------------------------------------- the paper portfolio (what "you" would have taken)
 MAX_TRADES_PER_DAY = 3

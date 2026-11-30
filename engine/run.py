@@ -81,7 +81,7 @@ def rebuild_picks():
     graded = [d for d in docs if d.get("report")]
     rec = {"days": [d["date"] for d in graded], "amounts": {}}
     for a in config.AMOUNTS:
-        st = record.amount_stats([(d["date"], P.portfolio_view(d, a)) for d in graded], a)
+        st = record.amount_stats([(d["date"], P.portfolio_view(d, a)) for d in graded], a, capital=a * config.PICKS_PER_DAY)
         st["checklist"] = record.checklist(st)
         st["ready"] = all(i["ok"] for i in st["checklist"])
         rec["amounts"][str(a)] = st
@@ -94,6 +94,7 @@ def rebuild_picks():
                     "buy": sum(1 for p in filled if p["side"] == "buy"), "short": sum(1 for p in filled if p["side"] == "sell")}
     rec["backfilled_days"] = [d["date"] for d in graded if d.get("backfill")]
     rec["settings"] = {"leverage": config.LEVERAGE, "picks_per_day": config.PICKS_PER_DAY, "target_r": config.TARGET_R,
+                       "mood_filter": config.MOOD_FILTER, "vix_high": config.VIX_HIGH, "per_pick": True,
                        "flat_by": config.FLAT_BY, "slippage_pct": config.SLIPPAGE_PCT}
     index = [{"date": d["date"], "picks": len(d["picks"]), "graded": bool(d.get("report")), "backfill": d.get("backfill", False),
               "right": (d.get("report") or {}).get("right"), "wrong": (d.get("report") or {}).get("wrong"),
@@ -182,7 +183,7 @@ def setup(a):
                 cache[s] = market.merge(cache.get(s), txt)
         market.save_cache({s: cache[s] for s in everything if s in cache})
         charts = {s: cache[s] for s in everything if s in cache}
-        vixc, _ = market.fetch_many([config.VIX], "1mo", "1d", log=log)
+        vixc, _ = market.fetch_many([config.VIX], "6mo", "1d", log=log)
     log("Data ready for %d of %d stocks in %.0fs" % (len(charts) - (config.NIFTY in charts), len(syms), time.time() - t0))
     sessions = {s: D.sessions_of(txt, s)[1] for s, txt in charts.items()}
     nifty = sessions.pop(config.NIFTY, {})
@@ -232,12 +233,11 @@ def orb_day(env, day, replays, with_news, backfill=False):
 
 def make_picks(env, day, with_news):
     doc = P.choose(day, env["syms"], env["info"], env["sessions"], env["nifty"],
-                   news=news_fn(env) if with_news else None, top=config.PICKS_PER_DAY)
+                   news=news_fn(env) if with_news else None, top=config.PICKS_PER_DAY, vix=env["vix"])
     doc["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["news_checked"] = bool(with_news and env["offline"] is None)
     for p in doc["picks"]:
-        n = max(1, len(doc["picks"]))
-        p["qty"] = {str(a): int(a / n * config.LEVERAGE // p["trigger"]) for a in config.AMOUNTS}
+        p["qty"] = {str(a): int(a * config.LEVERAGE // p["trigger"]) for a in config.AMOUNTS}
     save_json(picks_path(day), doc)
     log("Picks for %s: %d (%s)" % (day, len(doc["picks"]), ", ".join(
         "%s %s" % ("BUY" if p["side"] == "buy" else "SHORT", p["symbol"][:-3]) for p in doc["picks"])))
@@ -273,8 +273,8 @@ def run_evening(a):
             log("The data for %s is not complete yet. Stopping (the 5:10 PM run will try again)." % day)
             return 2
         grade_picks(env, day)
-        if a.force or not os.path.exists(os.path.join(DAYS, day.isoformat() + ".json")):
-            orb_day(env, day, a.replays, with_news=True)
+        if not a.skip_scanner and (a.force or not os.path.exists(os.path.join(DAYS, day.isoformat() + ".json"))):
+            orb_day(env, day, a.replays, with_news=False)
     nxt = P.next_session(day)
     if a.force or not os.path.exists(picks_path(nxt)):
         make_picks(env, nxt, with_news=True)
@@ -344,7 +344,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -363,6 +363,9 @@ def main(argv=None):
         return run_backfill(a)
     if a.mode == "probe":
         return run_probe()
+    if a.mode == "research":
+        from . import research
+        return research.run(a)
     rebuild()
     return 0
 
