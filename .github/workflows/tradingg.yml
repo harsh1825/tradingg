@@ -1,0 +1,81 @@
+name: Tradingg
+
+on:
+  schedule:
+    - cron: "10 10 * * 1-5"   # 3:40 PM IST, Monday to Friday
+    - cron: "40 11 * * 1-5"   # 5:10 PM IST, a second try if Yahoo was late
+  push:
+    branches: [main]
+    paths: ["app/**", "engine/**", "skills/**", ".github/workflows/**"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "daily, backfill or rebuild"
+        default: daily
+      date:
+        description: "daily only: YYYY-MM-DD (empty = today in IST)"
+        default: ""
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tradingg
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the day-trader-skill on the Nifty 500
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          MODE="${{ github.event.inputs.mode || 'daily' }}"
+          DATE="${{ github.event.inputs.date }}"
+          if [ "$MODE" = "daily" ] && [ -n "$DATE" ]; then
+            python -m engine.run daily --date "$DATE" --force
+          else
+            python -m engine.run "$MODE"
+          fi
+      - name: Save the results
+        run: |
+          git config user.name "tradingg-bot"
+          git config user.email "tradingg-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Nothing new"; else git commit -m "Results $(TZ=Asia/Kolkata date +%F)" && git push; fi
+
+  deploy:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build the site
+        run: |
+          mkdir -p _site/data/days
+          cp -r app/. _site/
+          cp -r data/. _site/data/ 2>/dev/null || true
+          [ -f _site/data/index.json ] || echo '{"days":[]}' > _site/data/index.json
+          [ -f _site/data/record.json ] || echo '{"days":[]}' > _site/data/record.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

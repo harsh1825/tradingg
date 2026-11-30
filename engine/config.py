@@ -1,0 +1,44 @@
+"""Tradingg settings. Everything the daily run decides is set here."""
+
+# ---------------------------------------------------------------- simulator
+AMOUNTS = [10000, 20000, 30000, 40000, 50000]   # rupees of your own money
+LEVERAGE = 5            # intraday (MIS) margin: Rs 10,000 controls up to Rs 50,000 of stock
+SLIPPAGE_PCT = 0.02     # % of price lost on each fill (worse entry, worse exit)
+
+# Indian intraday equity charges (discount-broker rates, checked 2026-11-30)
+BROKERAGE_FLAT = 20.0       # Rs per executed order ...
+BROKERAGE_PCT = 0.03        # ... or 0.03% of the order, whichever is lower
+STT_SELL_PCT = 0.025        # securities transaction tax, sell side only
+EXCHANGE_PCT = 0.00297      # NSE transaction charge, both sides
+SEBI_PCT = 0.0001           # Rs 10 per crore, both sides
+STAMP_BUY_PCT = 0.003       # stamp duty, buy side only
+GST_PCT = 18.0              # on brokerage + exchange + SEBI charges
+
+# ---------------------------------------------------------------- the rules (from day-trader-skill)
+OR_MINUTES = 15             # opening range 9:15 to 9:30
+STOP_RULE = "or_mid"        # stop at the opening-range midpoint
+TARGET_R = 2                # target at 2R
+FLAT_BY = "15:15"           # every day trade is out by 3:15 PM
+REPLAYS = 10000             # time-machine replays per signal
+MIN_PRICE = 50.0            # skip stocks under Rs 50
+
+# ---------------------------------------------------------------- the paper portfolio (what "you" would have taken)
+MAX_TRADES_PER_DAY = 3
+DAILY_LOSS_STOP_PCT = 3.0   # stop for the day after losing 3% of the amount
+NEED_TM_EDGE = True         # only take a signal whose time-machine average R is above 0
+WITH_MARKET = True          # buys only while Nifty is above yesterday's close, shorts only below
+SKIP_RESULTS_NEWS = True    # skip a stock with results/earnings in today's headlines
+
+# ---------------------------------------------------------------- go-live checklist
+CHECKLIST = {"min_days": 40, "min_trades": 60, "min_profit_factor": 1.3,
+             "max_drawdown_pct": 10.0, "max_losing_streak": 6}
+
+# ---------------------------------------------------------------- calendar
+RBI_POLICY_DAYS = {"2026-04-08", "2026-06-05", "2026-08-05", "2026-10-07", "2026-12-04", "2027-02-05"}
+BUDGET_DAYS = {"2026-02-01", "2027-02-01"}
+
+NIFTY = "^NSEI"
+VIX = "^INDIAVIX"
+UNIVERSE_URLS = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
+                 "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+                 "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"]
