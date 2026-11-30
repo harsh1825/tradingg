@@ -5,32 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tradingg">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <title>Tradingg</title>
 <style>
-:root{--bg:#0b0d10;--card:#14181e;--card2:#1b2028;--line:#262c36;--text:#e9edf2;--muted:#8a94a3;--dim:#5d6672;
---green:#22c55e;--red:#f04444;--amber:#f59e0b;--blue:#60a5fa;--r:14px;
+:root{--bg:#f4f5f7;--card:#ffffff;--card2:#f1f3f5;--line:#e4e7eb;--text:#111827;--muted:#6b7280;--dim:#9ca3af;
+--green:#16a34a;--red:#dc2626;--amber:#ea580c;--blue:#2563eb;--r:16px;
 --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 body{padding:calc(var(--safe-t) + 0px) 0 calc(72px + var(--safe-b))}
 button,select,input,textarea{font:inherit;color:inherit}
 .num{font-variant-numeric:tabular-nums}
-header{position:sticky;top:0;z-index:5;background:rgba(11,13,16,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
 padding:calc(10px + var(--safe-t)) 16px 10px;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .logo{font-weight:800;letter-spacing:-.02em;font-size:22px}.logo b{color:var(--amber)}
 .daysel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 0;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted)}
-.chip.on{background:var(--text);color:#0b0d10;border-color:var(--text);font-weight:600}
+.chip.on{background:var(--text);color:#fff;border-color:var(--text);font-weight:600}
 main{padding:12px 16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:0 0 12px;box-shadow:0 1px 2px rgba(17,24,39,.04),0 4px 14px rgba(17,24,39,.04)}
 .card h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -39,9 +39,9 @@ main{padding:12px 16px}
 .big{font-size:34px;font-weight:800;letter-spacing:-.02em}
 .pos{color:var(--green)}.neg{color:var(--red)}.muted{color:var(--muted)}.dim{color:var(--dim)}.amber{color:var(--amber)}
 .pill{display:inline-block;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;letter-spacing:.04em}
-.buy{background:rgba(34,197,94,.15);color:var(--green)}.sell{background:rgba(240,68,68,.15);color:var(--red)}
+.buy{background:#dcfce7;color:#15803d}.sell{background:#fee2e2;color:#b91c1c}
 .tag{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:11px;color:var(--muted);margin:2px 4px 0 0}
-.tag.warn{border-color:rgba(245,158,11,.5);color:var(--amber)}.tag.ok{border-color:rgba(34,197,94,.45);color:var(--green)}
+.tag.warn{border-color:#fed7aa;background:#fff7ed;color:#c2410c}.tag.ok{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
 .sig{padding:12px 14px;cursor:pointer}
 .sig .top{display:flex;align-items:center;gap:8px}.sig .sym{font-weight:700;font-size:16px}
 .sig .res{margin-left:auto;text-align:right;font-weight:700}
@@ -50,20 +50,20 @@ main{padding:12px 16px}
 .odds i{display:block;height:100%}
 .legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-top:5px}
 .legend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:rgba(14,17,21,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:rgba(255,255,255,.97);box-shadow:0 -1px 12px rgba(17,24,39,.05);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
 border-top:1px solid var(--line);padding:6px 4px calc(6px + var(--safe-b))}
 nav button{flex:1;background:none;border:0;color:var(--dim);font-size:11px;padding:4px 0;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
 nav button.on{color:var(--amber)}
-.sheet{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.55);display:none;align-items:flex-end}
+.sheet{position:fixed;inset:0;z-index:10;background:rgba(17,24,39,.35);display:none;align-items:flex-end}
 .sheet.open{display:flex}
-.panel{background:var(--bg);width:100%;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:8px 16px calc(24px + var(--safe-b))}
+.panel{background:var(--bg);box-shadow:0 -8px 30px rgba(17,24,39,.12);width:100%;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:8px 16px calc(24px + var(--safe-b))}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
 th{color:var(--muted);font-weight:500;font-size:12px}td:first-child,th:first-child{text-align:left}
 .check{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.check:last-child{border:0}
 .dot{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800}
-.dot.y{background:rgba(34,197,94,.18);color:var(--green)}.dot.n{background:rgba(240,68,68,.15);color:var(--red)}
+.dot.y{background:#dcfce7;color:#15803d}.dot.n{background:#fee2e2;color:#b91c1c}
 .timeline{border-left:2px solid var(--line);margin:6px 0 0 6px;padding-left:14px}
 .timeline .ev{position:relative;padding:6px 0}.timeline .ev:before{content:"";position:absolute;left:-21px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--amber)}
 .empty{text-align:center;color:var(--muted);padding:40px 10px}
@@ -123,33 +123,33 @@ function lineChart(s,w=340,h=170){
   const ei=s.bar+1,xi=Math.min(74,Math.max(s.bar,slotEnd(s.outcome.exit_time)));
   const hl=(v,col,lab)=>`<line x1="28" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Price through the day">
-  <rect x="${x(0)}" y="${y(s.or.high)}" width="${x(2)-x(0)}" height="${Math.max(1,y(s.or.low)-y(s.or.high))}" fill="rgba(96,165,250,.15)"/>
-  ${hl(s.plan.target,"#22c55e","target")}${hl(s.plan.stop,"#f04444","stop")}
-  <polyline points="${pts}" fill="none" stroke="#e9edf2" stroke-width="1.6"/>
-  <circle cx="${x(ei-1)}" cy="${y(s.entry)}" r="4.5" fill="#f59e0b"/><circle cx="${x(xi)}" cy="${y(s.outcome.exit)}" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2"/>
+  <rect x="${x(0)}" y="${y(s.or.high)}" width="${x(2)-x(0)}" height="${Math.max(1,y(s.or.low)-y(s.or.high))}" fill="rgba(37,99,235,.10)"/>
+  ${hl(s.plan.target,"#16a34a","target")}${hl(s.plan.stop,"#dc2626","stop")}
+  <polyline points="${pts}" fill="none" stroke="#111827" stroke-width="1.6"/>
+  <circle cx="${x(ei-1)}" cy="${y(s.entry)}" r="4.5" fill="#ea580c"/><circle cx="${x(xi)}" cy="${y(s.outcome.exit)}" r="4.5" fill="none" stroke="#ea580c" stroke-width="2"/>
   <text x="28" y="${h-4}">9:15</text><text x="${x(37)}" y="${h-4}" text-anchor="middle">12:20</text><text x="${w-6}" y="${h-4}" text-anchor="end">3:30</text></svg>
-  <div class="legend"><span><b style="background:rgba(96,165,250,.5)"></b>opening range</span><span><b style="background:#f59e0b"></b>entry ● exit ○</span></div>`}
+  <div class="legend"><span><b style="background:rgba(37,99,235,.4)"></b>opening range</span><span><b style="background:#ea580c"></b>entry ● exit ○</span></div>`}
 function fanChart(t,w=340,h=150){
   if(!t||!t.bands||!t.bands.length)return"";const B=t.bands,all=B.flat(),lo=Math.min(...all),hi=Math.max(...all);
   const x=i=>28+i*(w-34)/Math.max(1,B.length-1),y=v=>h-18-(v-lo)/((hi-lo)||1)*(h-28);
   const area=(a,b)=>B.map((r,i)=>x(i)+","+y(r[a])).join(" ")+" "+B.map((r,i)=>[i,r]).reverse().map(([i,r])=>x(i)+","+y(r[b])).join(" ");
   const tt=t.band_times||[];
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Where 10,000 replays ended up"><polygon points="${area(0,4)}" fill="rgba(245,158,11,.12)"/><polygon points="${area(1,3)}" fill="rgba(245,158,11,.25)"/>
-  <polyline points="${B.map((r,i)=>x(i)+","+y(r[2])).join(" ")}" fill="none" stroke="#f59e0b" stroke-width="1.6"/>
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Where 10,000 replays ended up"><polygon points="${area(0,4)}" fill="rgba(234,88,12,.12)"/><polygon points="${area(1,3)}" fill="rgba(234,88,12,.25)"/>
+  <polyline points="${B.map((r,i)=>x(i)+","+y(r[2])).join(" ")}" fill="none" stroke="#ea580c" stroke-width="1.6"/>
   <text x="28" y="${h-4}">${esc(tt[0]||"entry")}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(tt[tt.length-1]||"3:15")}</text>
   <text x="${w-6}" y="12" text-anchor="end">${hi.toFixed(1)}</text><text x="${w-6}" y="${h-20}" text-anchor="end">${lo.toFixed(1)}</text></svg>
-  <div class="legend"><span><b style="background:rgba(245,158,11,.25)"></b>middle 50%</span><span><b style="background:rgba(245,158,11,.12)"></b>90% of replays</span><span><b style="background:#f59e0b"></b>median</span></div>`}
+  <div class="legend"><span><b style="background:rgba(234,88,12,.25)"></b>middle 50%</span><span><b style="background:rgba(234,88,12,.12)"></b>90% of replays</span><span><b style="background:#ea580c"></b>median</span></div>`}
 function curveChart(curve,amount,w=340,h=160){
   if(!curve||!curve.length)return'<div class="note">No days yet.</div>';const v=[0,...curve.map(c=>c[1])],lo=Math.min(...v),hi=Math.max(...v),r=(hi-lo)||1;
-  const x=i=>30+i*(w-36)/Math.max(1,v.length-1),y=q=>h-18-(q-lo)/r*(h-28);const col=v[v.length-1]>=0?"#22c55e":"#f04444";
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Paper profit over time"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" stroke="#262c36"/>
+  const x=i=>30+i*(w-36)/Math.max(1,v.length-1),y=q=>h-18-(q-lo)/r*(h-28);const col=v[v.length-1]>=0?"#16a34a":"#dc2626";
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Paper profit over time"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" stroke="#e4e7eb"/>
   <polyline points="${v.map((q,i)=>x(i)+","+y(q)).join(" ")}" fill="none" stroke="${col}" stroke-width="2"/>
   <text x="30" y="${h-4}">${esc(curve[0][0].slice(5))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(curve[curve.length-1][0].slice(5))}</text>
   <text x="2" y="${y(hi)+4}">${Math.round(hi)}</text><text x="2" y="${y(lo)}">${Math.round(lo)}</text></svg>`}
 function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   const a=t.p_target*100,b=t.p_stop*100,c=t.p_neither*100;
-  return `<div class="odds"><i style="width:${a}%;background:var(--green)"></i><i style="width:${c}%;background:#3b4350"></i><i style="width:${b}%;background:var(--red)"></i></div>
-  <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#3b4350"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
+  return `<div class="odds"><i style="width:${a}%;background:var(--green)"></i><i style="width:${c}%;background:#d1d5db"></i><i style="width:${b}%;background:var(--red)"></i></div>
+  <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#d1d5db"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
 const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2"/>'],
@@ -183,7 +183,7 @@ function picks(){const d=pdoc();if(!d)return'<div class="empty">The first picks 
    <li>Not filled by <b>2:30 PM</b>? Cancel it. Filled? Anything still open, close it by <b>3:15 PM</b>.</li></ol></div>`}
   ${d.picks.map(p=>pickCard(p,n)).join("")||'<div class="empty">No stock passed the rules for this day.</div>'}`}
 function pickCard(p,n){const L=p.side==="buy",q=share(p,S.amount,n),r=p.result,s=r&&r.sim&&r.sim[String(S.amount)];
-  const badge=r?(r.filled?(r.status==="right"?'<span class="tag ok">RIGHT</span>':'<span class="tag warn" style="color:var(--red);border-color:rgba(240,68,68,.5)">WRONG</span>'):`<span class="tag">${esc(r.status)}</span>`):"";
+  const badge=r?(r.filled?(r.status==="right"?'<span class="tag ok">RIGHT</span>':'<span class="tag" style="color:#b91c1c;border-color:#fecaca;background:#fef2f2">WRONG</span>'):`<span class="tag">${esc(r.status)}</span>`):"";
   return `<div class="card sig" data-pick="${esc(p.symbol)}"><div class="top"><span class="dim num">#${p.rank}</span>${side(p.side)}<span class="sym">${esc(sym(p.symbol))}</span>${badge}
    <span class="res num ${r&&r.filled?cls(s&&s.net):""}">${r&&r.filled&&s?sgn(s.net):""}${r&&r.filled?`<div class="note num">${r.R>0?"+":""}${r.R}R · ${esc(r.reason)}</div>`:""}</span></div>
    <div class="note" style="margin-top:2px">${esc(p.name)}</div>
@@ -213,9 +213,9 @@ function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=
 function pickChart(p,w=340,h=170){const c=p.result.closes,lv=[...c,p.stop,p.target,p.trigger],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
   const y=v=>h-18-(v-(lo-pad))/((hi+pad)-(lo-pad))*(h-26),x=i=>28+i*(w-34)/74,slot=t=>{const[a,b]=t.split(":").map(Number);return (a*60+b-555)/5};
   const hl=(v,col,lab)=>`<line x1="28" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
-  const r=p.result;return `<svg viewBox="0 0 ${w} ${h}" width="100%">${hl(p.target,"#22c55e","target")}${hl(p.stop,"#f04444","stop")}${hl(p.trigger,"#f59e0b","entry")}
-  <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#e9edf2" stroke-width="1.6"/>
-  ${r.filled?`<circle cx="${x(slot(r.entry_time))}" cy="${y(r.entry)}" r="4.5" fill="#f59e0b"/><circle cx="${x(Math.min(74,slot(r.exit_time)-1))}" cy="${y(r.exit)}" r="4.5" fill="none" stroke="#f59e0b" stroke-width="2"/>`:""}
+  const r=p.result;return `<svg viewBox="0 0 ${w} ${h}" width="100%">${hl(p.target,"#16a34a","target")}${hl(p.stop,"#dc2626","stop")}${hl(p.trigger,"#ea580c","entry")}
+  <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#111827" stroke-width="1.6"/>
+  ${r.filled?`<circle cx="${x(slot(r.entry_time))}" cy="${y(r.entry)}" r="4.5" fill="#ea580c"/><circle cx="${x(Math.min(74,slot(r.exit_time)-1))}" cy="${y(r.exit)}" r="4.5" fill="none" stroke="#ea580c" stroke-width="2"/>`:""}
   <text x="28" y="${h-4}">9:15</text><text x="${w-6}" y="${h-4}" text-anchor="end">3:30</text></svg>`}
 
 function psim(){const d=pdoc();const filled=d?d.picks.filter(p=>p.result&&p.result.filled):[];
