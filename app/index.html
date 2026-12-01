@@ -468,10 +468,13 @@ function invTest(X){if(!X)return '<div class="card"><h3>5-year test</h3><div cla
 // ---------------------------------------------------------------- live trades
 const GH=(()=>{const o=location.hostname.split(".")[0],r=location.pathname.split("/").filter(Boolean)[0]||"tradingg";return location.hostname.endsWith("github.io")?`https://api.github.com/repos/${o}/${r}/contents/live.json?ref=live`:"live.json"})();
 const L={doc:null,etag:null,at:null,err:null,past:{},pastDay:null};
+const RAW=GH.startsWith("http")?GH.replace("https://api.github.com/repos/","https://raw.githubusercontent.com/").replace("/contents/live.json?ref=live","/live/live.json"):null;
 async function pollLive(){try{const h={Accept:"application/vnd.github.raw+json"};if(L.etag)h["If-None-Match"]=L.etag;
-  const r=await fetch(GH+(GH.startsWith("http")?"":"?v="+Date.now()),{headers:GH.startsWith("http")?h:{},cache:"no-store"});
-  if(r.status===304){L.at=new Date();L.err=null;return}if(!r.ok)throw new Error("HTTP "+r.status);
-  L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null}catch(e){L.err=String(e.message||e)}}
+  let r=await fetch(GH+(GH.startsWith("http")?"":"?v="+Date.now()),{headers:GH.startsWith("http")?h:{},cache:"no-store"});
+  if(r.status===304){L.at=new Date();L.err=null;return}
+  if(!r.ok&&RAW){r=await fetch(RAW+"?v="+Date.now(),{cache:"no-store"});L.etag=null}
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  if(r.url.startsWith("https://api.github.com"))L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null}catch(e){L.err=String(e.message||e)}}
 function istNow(){return new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000)}
 function marketHours(){const n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.getDay();return d>0&&d<6&&m>=9*60+10&&m<=15*60+30}
 setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},60000);
@@ -515,7 +518,7 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   const T=(d.totals||{})[a]||{},tr=d.trades||[],act=tr.filter(t=>t.status==="pending"||t.status==="open"),done=tr.filter(t=>t.status==="closed"),skip=tr.filter(t=>t.status==="skipped");
   return head+warn+plan+`<div class="card"><h3>Today with ${inr(S.amount)} a trade</h3><div class="big num ${cls((T.net||0)+(T.open_pnl||0))}">${sgn((T.net||0)+(T.open_pnl||0))}</div>
    <div class="note">${T.closed||0} closed (${T.right||0} right, ${(T.closed||0)-(T.right||0)} wrong): ${sgn(T.net||0)} after ${inr(T.charges||0)} charges${act.length?` · ${act.length} open: ${sgn(T.open_pnl||0)} so far`:""}</div></div>
-   ${act.length?`<h3 class="sec">Open now</h3>${act.map(liveCard).join("")}`:`<div class="card note">${isToday&&d.status==="running"?"No open trade right now. New ones appear here the moment a setup fires.":"No open trades."}</div>`}
+   ${act.length?`<h3 class="sec">Open now</h3>${act.map(liveCard).join("")}`:`<div class="card note">${isToday&&d.status==="running"?(tr.filter(t=>t.status!=="skipped").length>=(pl.max_per_day||4)?`No open trade: today's limit of ${pl.max_per_day||4} trades is reached, so no new ones until tomorrow. Today's trades are below.`:d.daily_stop_hit?"No open trade: the daily stop was hit, so no new ones today.":"No open trade right now. New ones appear here the moment a setup fires."):"No open trades."}</div>`}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
 function liveTest(){const X=S.ltest;if(!X)return '<div class="card"><h3>1-year test of these setups</h3><div class="note">Running on GitHub; the result appears here when it finishes.</div></div>';
