@@ -50,6 +50,7 @@ TARGET_R = 2.5
 STOP_MIN, STOP_MAX = 6.0, 12.0
 MIN_TURNOVER_CR = 10
 AMOUNTS = [5000, 10000, 20000]
+MAX_PRICE = CAPITAL / SLOTS / 2     # ₹2,000: at least 2 shares fit in a ₹4,000 slot of your ₹20,000
 
 
 def log(m):
@@ -219,6 +220,7 @@ def tech(bars):
         "off_low": last >= 1.3 * lo52,
         "not_stretched": last <= 1.15 * m50,
         "liquid": turn >= MIN_TURNOVER_CR and last >= config.MIN_PRICE,
+        "affordable": last <= MAX_PRICE,
     }
     return {"close": last, "date": bars[-1][0], "sma50": m50, "sma200": m200, "hi52": hi52, "lo52": lo52,
             "turnover_cr": round(turn, 1), "r3": r3, "r6": r6, "r12": r12, "atr": a, "atr_pct": 100 * a / last if a else None,
@@ -319,6 +321,7 @@ def fund(doc):
 LABELS = {"trend": "Above a rising 200-day average (long-term uptrend)", "above_50": "Above its 50-day average, which is above the 200-day",
           "near_high": "Within 15% of its 52-week high", "off_low": "At least 30% above its 52-week low",
           "not_stretched": "Not more than 15% above its 50-day average (not chasing)", "liquid": "Trades at least ₹10 crore a day",
+          "affordable": "Share price up to ₹2,000 (fits your ₹20,000 in 5 slots)",
           "valuation": "P/E not more than double its sector's", "roe": "Return on equity 12%+ or above its sector",
           "roce": "Return on capital 12%+ or above its sector", "sales_growth": "Sales grew 10%+ a year over 3 years",
           "profitable": "Made a profit last year", "profit_growth": "Profit grew 10%+ a year over 3 years",
@@ -335,7 +338,7 @@ def choose(daily, fdocs, info, news_get=None):
         if t and t["checks"]["liquid"]:
             rows.append({"symbol": s, "t": t})
     rank_tech(rows)
-    cands = [r for r in rows if r["t"]["checks"]["trend"] and r["t"]["checks"]["above_50"] and r["t"]["checks"]["not_stretched"]]
+    cands = [r for r in rows if r["t"]["checks"]["affordable"] and r["t"]["checks"]["trend"] and r["t"]["checks"]["above_50"] and r["t"]["checks"]["not_stretched"]]
     for r in cands:
         r["f"] = fund(fdocs.get(r["symbol"]))
         fs = r["f"]["score"] if r["f"] and r["f"]["score"] is not None else None
@@ -492,7 +495,7 @@ def test(a):
         if not rows_:
             return [], []
         rank_tech(rows_)
-        ok = [r for r in rows_ if r["t"]["checks"]["trend"] and r["t"]["checks"]["above_50"] and r["t"]["checks"]["not_stretched"]]
+        ok = [r for r in rows_ if r["t"]["checks"]["affordable"] and r["t"]["checks"]["trend"] and r["t"]["checks"]["above_50"] and r["t"]["checks"]["not_stretched"]]
         ok.sort(key=lambda r: -r["tech_score"])
         return ok[:k], rows_
 
@@ -580,7 +583,7 @@ def test(a):
             j = idx[s].get(days[di - 1])
             if j is not None and j >= 259:
                 t = tech(bars[:j + 1])
-                if t and t["checks"]["liquid"]:
+                if t and t["checks"]["liquid"] and t["checks"]["affordable"]:
                     pool.append({"symbol": s, "t": t})
         return rnd.sample(pool, min(k, len(pool)))
     randoms = simulate(rand_pick, "Random liquid Nifty 500 stocks, same stops and targets")
