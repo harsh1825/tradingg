@@ -158,14 +158,14 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#d1d5db"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
-const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>'],["sim","Simulator",'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2"/>'],
+const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>'],["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
 ["record","Record",'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],["about","Rules",'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>']];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
-function syncDaySelect(){const sel=$("#day");sel.style.visibility=S.tab==="news"||S.tab==="about"||S.tab==="live"?"hidden":"";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
+function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function syncDaySelect(){const sel=$("#day");sel.style.visibility=["news","about","live","invest"].includes(S.tab)?"hidden":"";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
 // ---------------------------------------------------------------- morning picks
@@ -404,8 +404,66 @@ function about(){return `<div class="card"><h3>What Tradingg does</h3>
   <tr><td>Market mood</td><td>one factor, not a switch: picks with Nifty's 20-day trend get a bonus, picks against it need a stronger setup · India VIX 20+: top 5 only</td></tr></table></div>
   <div class="card"><h3>Groww intraday charges used</h3><table><tr><td>Brokerage</td><td>₹20 or 0.1% per order, lower; min ₹5</td></tr><tr><td>STT</td><td>0.025% sell side</td></tr><tr><td>NSE transaction</td><td>0.00297% both sides</td></tr><tr><td>SEBI + IPFT</td><td>0.0001% + 0.0001%</td></tr><tr><td>Stamp duty</td><td>0.003% buy side</td></tr><tr><td>GST</td><td>18% on brokerage + exchange + SEBI</td></tr><tr><td>Slippage</td><td>${C.slip}% each side</td></tr></table></div>
   <div class="card"><h3>Scanner tab</h3><p class="note">The day-trader-skill's own opening-range breakout scan of the finished session, with 10,000 time-machine replays per setup. It's for learning; the picks are the plan.</p></div>
+  <div class="card"><h3>Invest (1 to 3 months)</h3><p class="note">Every evening all Nifty 500 stocks are checked. Technical: above a rising 200-day average and the 50-day, stronger than most of the Nifty 500 over 3, 6 and 12 months, within 15% of the 52-week high, not stretched above the 50-day, liquid, plus the scanner skill's daily setups. Fundamental (Upstox, once the token is added): sales and profit growth, profitable, ROE and ROCE against the sector, P/E against the sector, promoters not selling, funds buying. News that goes against a stock removes it. Each pick: buy up to 2% above the close, stop 6–12% below, target 2.5× the risk, review after 3 months. A dummy portfolio puts ₹20,000 into 5 slots from the first list on, with Groww's delivery charges. The 5-year test replays the technical part only.</p></div>
   <div class="card"><h3>Live trades (Live tab)</h3><p class="note">On market days, from 9:20 AM to 2:30 PM, the 200 most traded Nifty 500 stocks are checked every 5 minutes for four setups: a bounce off the day's average price (VWAP) in a trend, a momentum burst to a new day high/low on heavy volume, an opening-range breakout on volume, and a breakout from a quiet midday range. Each trade gets an entry zone, a stop (0.35–0.9% away, from the stock's own 5-minute swings), a target (1.5× the risk by default) and an exit-by time (1 hour). The dummy trade enters at the next 5-minute bar's open, because free data and the app reach you a minute or two late, and is skipped if the price already ran past the entry zone. Your plan: ₹20,000 wallet, ₹10,000 a trade, at most 2 open at once and 4 a day, and no new trades once the day is down ₹600. The 1-year test picks the exit settings and setups; until a version passes, the Live tab is dummy-only.</p></div>
   <div class="card"><h3>Read this</h3><p class="note">SEBI found that 7 in 10 individual intraday traders in the equity cash segment lost money in FY23. No method wins every day. Paper results are kinder than real ones. Data: Upstox's public NSE candles; news: NSE's official RSS feeds, Economic Times, Moneycontrol, Mint, Business Standard, BusinessLine, CNBC-TV18, CNBC and Google News. Not investment advice.</p></div>`}
+
+// ---------------------------------------------------------------- invest (1-3 months)
+function yearChart(p,w=340,h=150){const c=p.closes.map(x=>x[1]),lv=[...c,p.plan.stop,p.plan.target],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.05||1;
+  const y=v=>h-18-(v-(lo-pad))/((hi+pad)-(lo-pad))*(h-26),x=i=>6+i*(w-12)/Math.max(1,c.length-1);
+  const hl=(v,col,lab)=>`<line x1="6" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="One year of prices">${hl(p.plan.target,"#16a34a","target")}${hl(p.plan.stop,"#dc2626","stop")}
+   <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#111827" stroke-width="1.6"/>
+   <text x="6" y="${h-4}">${esc(p.closes[0][0].slice(0,7))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(p.as_of)}</text></svg>`}
+function testCurve(X,w=340,h=150){const L=[[X.rules,"#ea580c"],[X.nifty,"#2563eb"],[X.random,"#9ca3af"]].filter(([v])=>v&&v.curve);
+  const all=L.flatMap(([v])=>v.curve.map(p=>p[1])),lo=Math.min(...all),hi=Math.max(...all),n=Math.max(...L.map(([v])=>v.curve.length));
+  const x=i=>34+i*(w-40)/Math.max(1,n-1),y=v=>h-18-(v-lo)/((hi-lo)||1)*(h-28);
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%">${L.map(([v,c])=>`<polyline points="${v.curve.map((p,i)=>x(i*(n-1)/Math.max(1,v.curve.length-1))+","+y(p[1])).join(" ")}" fill="none" stroke="${c}" stroke-width="2"/>`).join("")}
+   <text x="2" y="${y(hi)+4}">${Math.round(hi/1000)}k</text><text x="2" y="${y(lo)}">${Math.round(lo/1000)}k</text><text x="34" y="${h-4}">${esc(X.from.slice(0,7))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(X.to.slice(0,7))}</text></svg>
+   <div class="legend"><span><b style="background:#ea580c"></b>Invest rules</span><span><b style="background:#2563eb"></b>Nifty 50</span><span><b style="background:#9ca3af"></b>random stocks</span></div>`}
+function invCard(p,i){return `<div class="card pick" data-inv="${esc(p.symbol)}"><div class="row"><div><span class="tag ok">#${i+1}</span> <b style="font-size:17px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
+   <div style="text-align:right"><div class="num" style="font-weight:800">₹${p.close}</div><div class="note">score ${p.score}</div></div></div>
+   <table class="num" style="margin-top:8px"><tr><td>Buy up to</td><td><b>₹${p.plan.buy_up_to}</b></td></tr><tr><td>Stop loss</td><td class="neg">₹${p.plan.stop} (−${p.plan.stop_pct}%)</td></tr>
+   <tr><td>Target</td><td class="pos">₹${p.plan.target} (+${p.plan.target_pct}%)</td></tr><tr><td>Hold</td><td>up to 3 months</td></tr>
+   <tr><td>Shares for ₹5k / ₹10k / ₹20k</td><td>${p.qty["5000"]} / ${p.qty["10000"]} / ${p.qty["20000"]}</td></tr></table>
+   <div style="margin-top:8px">${p.fund_score!=null?`<span class="tag">fundamentals ${p.fund_score}%</span>`:""}<span class="tag">strength ${p.rs}/100</span>${p.setups.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}${p.results_due?'<span class="tag warn">results due</span>':""}</div></div>`}
+function invDetail(p){const f=p.fund||{},pc=x=>x==null?"–":(x>0?"+":"")+x+"%";
+  return `<div class="grab" data-close></div><div><b style="font-size:20px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
+  <div class="card" style="margin-top:12px">${yearChart(p)}<div class="note">Last year of closing prices with the stop and the target.</div></div>
+  <div class="card"><h3>The checklist</h3>${p.checks.map(([l,v])=>`<div style="padding:3px 0">${v?'<b class="pos">✓</b>':'<b class="neg">✗</b>'} ${esc(l)}</div>`).join("")}
+   ${p.fund_score==null?'<div class="note" style="margin-top:6px">Fundamentals appear once the Upstox token is added.</div>':""}</div>
+  <div class="card"><h3>Price</h3><table class="num"><tr><td>3 / 6 / 12 months</td><td>${pc(p.r3)} / ${pc(p.r6)} / ${pc(p.r12)}</td></tr>
+   <tr><td>50-day / 200-day average</td><td>₹${p.sma50} / ₹${p.sma200}</td></tr><tr><td>52-week high / low</td><td>₹${p.hi52} / ₹${p.lo52}</td></tr>
+   <tr><td>Stronger than</td><td>${p.rs}% of Nifty 500</td></tr><tr><td>Traded a day</td><td>₹${p.turnover_cr} crore</td></tr></table></div>
+  ${p.fund_score!=null?`<div class="card"><h3>Fundamentals</h3><table class="num"><tr><td>P/E (sector)</td><td>${f.pe??"–"} (${f.pe_sector??"–"})</td></tr>
+   <tr><td>ROE (sector)</td><td>${f.roe??"–"}% (${f.roe_sector??"–"}%)</td></tr><tr><td>ROCE (sector)</td><td>${f.roce??"–"}% (${f.roce_sector??"–"}%)</td></tr>
+   <tr><td>Sales growth, 3 years a year</td><td>${pc(f.sales_cagr3)}</td></tr><tr><td>Profit growth, 3 years a year</td><td>${pc(f.profit_cagr3)}</td></tr>
+   <tr><td>Latest quarter${f.quarter?" ("+esc(f.quarter)+")":""} vs a year ago</td><td>sales ${pc(f.sales_q_yoy)}, profit ${pc(f.profit_q_yoy)}</td></tr>
+   <tr><td>Promoters (1-year change)</td><td>${f.promoter??"–"}% (${f.promoter_change_1y>0?"+":""}${f.promoter_change_1y??"–"})</td></tr>
+   <tr><td>FIIs + mutual funds (1-year change)</td><td>${f.funds??"–"}% (${f.funds_change_1y>0?"+":""}${f.funds_change_1y??"–"})</td></tr></table></div>`:""}
+  <div class="card"><h3>On Groww</h3><ol style="padding-left:18px;margin:0"><li>${esc(sym(p.symbol))} → <b>Buy</b> → <b>Delivery</b> → <b>Limit</b> at up to <b>₹${p.plan.buy_up_to}</b>.</li>
+   <li>Then set a <b>GTT / stop-loss sell at ₹${p.plan.stop}</b> and a <b>target sell at ₹${p.plan.target}</b> so the exits happen without you watching.</li>
+   <li>Not out after 3 months? Check it again here: sell if it's no longer on the list.</li></ol>
+   <div class="note" style="margin-top:6px">Delivery: no leverage, no 3:15 exit. Groww charges on delivery are about 0.1% STT each way + ₹20 a sell.</div></div>
+  ${p.news&&p.news.length?`<div class="card"><h3>News</h3>${p.news.map(n=>newsRow(n,false)).join("")}</div>`:""}
+  <button class="btn" style="width:100%;margin-top:4px" data-close>Close</button>`}
+function investTab(){const d=S.inv,X=S.invtest,P_=S.invport;
+  if(!d)return '<div class="empty">The Invest list appears after this evening\'s run (about 4 PM).</div>'+invTest(X);
+  return `<div class="card"><h3>Invest · hold 1 to 3 months</h3><div>The ${d.picks.length} strongest Nifty 500 stocks right now on trend, strength against the market${d.fundamentals==="Upstox Company Fundamentals"?", fundamentals":""} and news.</div>
+   <div class="note" style="margin-top:6px">As of ${esc(fmtDay(d.as_of))} · ${d.stocks} stocks checked, ${d.passed_trend} in a healthy uptrend${d.fundamentals!=="Upstox Company Fundamentals"?` · <b>fundamentals: ${esc(d.fundamentals)}</b>`:""}</div></div>
+   ${d.picks.map(invCard).join("")}${invPort(P_)}${invTest(X)}`}
+function invPort(P_){if(!P_)return"";const o=P_.open||[],c=P_.closed||[];
+  return `<div class="card"><h3>Dummy portfolio · ${inr(P_.capital)} in ${o.length+(5-o.length)} slots</h3><div class="big num ${cls(P_.value-P_.capital)}">${inr(P_.value)}</div>
+   <div class="note">${P_.return_pct>0?"+":""}${P_.return_pct}% since ${esc(fmtDay(P_.since))} · new picks fill empty slots at the next open</div>
+   ${o.length?`<table class="num" style="margin-top:8px"><tr><th style="text-align:left">Holding</th><th>Bought</th><th>Now</th><th>P&L</th></tr>${o.map(x=>`<tr><td style="text-align:left">${esc(sym(x.symbol))}</td><td>${x.pending?"next open":"₹"+x.entry}</td><td>${x.pending?"–":"₹"+(x.now??x.entry)}</td><td class="${cls(x.pnl)}">${x.pending?"–":sgn(x.pnl)}</td></tr>`).join("")}</table>`:""}
+   ${c.length?`<div class="note" style="margin-top:6px">Closed: ${c.length} (${c.filter(x=>x.net>0).length} in profit), ${sgn(c.reduce((a,x)=>a+x.net,0))} after charges</div>`:""}</div>`}
+function invTest(X){if(!X)return '<div class="card"><h3>5-year test</h3><div class="note">Running on GitHub; the result appears here when it finishes.</div></div>';
+  const R=X.rules,N=X.nifty,Rd=X.random,row=v=>v?`<tr><td style="text-align:left">${esc(v.label)}</td><td class="${cls(v.cagr)}">${v.cagr}%</td><td>${v.total_pct}%</td><td>−${v.max_drawdown_pct}%</td></tr>`:"";
+  const ys=Object.keys(R.years);
+  return `<div class="card"><h3>5-year test · ${inr(X.capital)} in ${X.slots} stocks</h3>${testCurve(X)}
+   <table class="num" style="margin-top:8px"><tr><th style="text-align:left"></th><th>A year</th><th>Total</th><th>Worst dip</th></tr>${row(R)}${row(N)}${row(Rd)}</table>
+   <div class="note" style="margin-top:6px">${R.trades} trades, ${R.win_rate}% in profit, held ${R.avg_days} sessions on average (targets ${R.exits.target}, stops ${R.exits.stop}, 3-month exits ${R.exits.time}). ${esc(X.note)}</div>
+   <table class="num" style="margin-top:8px"><tr><th style="text-align:left">Year</th><th>Invest</th><th>Nifty</th></tr>${ys.map(y=>`<tr><td style="text-align:left">${y}</td><td class="${cls(R.years[y])}">${R.years[y]}%</td><td class="${cls((N||{years:{}}).years[y])}">${N&&N.years[y]!=null?N.years[y]+"%":"–"}</td></tr>`).join("")}</table></div>`}
 
 // ---------------------------------------------------------------- live trades
 const GH=(()=>{const o=location.hostname.split(".")[0],r=location.pathname.split("/").filter(Boolean)[0]||"tradingg";return location.hostname.endsWith("github.io")?`https://api.github.com/repos/${o}/${r}/contents/live.json?ref=live`:"live.json"})();
@@ -472,7 +530,7 @@ function livePast(){const I_=S.lidx;if(!I_||!I_.days.length)return"";const a=Str
 
 // ---------------------------------------------------------------- events
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view()}
   else if(t.dataset.amt){S.amount=+t.dataset.amt;store("amount",S.amount);view()}
@@ -488,6 +546,7 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.psim){e.preventDefault();S.simSig=t.dataset.psim;closeSheet();S.tab="sim";view()}
   else if(t.dataset.split){S.split=t.dataset.split==="1";view()}
   else if(t.dataset.nf){S.nfilter=t.dataset.nf;view()}
+  else if(t.dataset.inv){const x=((S.inv||{}).picks||[]).find(y=>y.symbol===t.dataset.inv);if(x)showSheet(invDetail(x))}
   else if(t.dataset.live){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.live);if(x)showSheet(liveDetail(x))}
   else if(t.dataset.pday){await loadPicks(t.dataset.pday);S.tab="picks";view()}
 });
@@ -504,7 +563,7 @@ async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".jso
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
 async function boot(){
   const safe=p=>get(p).catch(()=>null);
-  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json")]);
+  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();

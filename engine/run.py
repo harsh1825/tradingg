@@ -202,6 +202,16 @@ def news_fn(env, day):
     return stock_news(rows, day)
 
 
+def invest_news(a):
+    if getattr(a, "offline", None):
+        return None
+    try:
+        return stock_news(market.universe(log)[0], today_ist())
+    except Exception as e:  # noqa: BLE001
+        log("Invest news skipped: %s" % e)
+        return None
+
+
 def stock_news(rows, day):
     now = entry.utc_now()
     feed, status = newsfeed.collect(rows, log=log)
@@ -310,6 +320,11 @@ def run_evening(a):
     if a.force or not os.path.exists(picks_path(nxt)):
         make_picks(env, nxt, with_news=True)
     rebuild()
+    try:                                       # Invest: the 1-3 month list and its dummy portfolio
+        from . import longterm
+        longterm.run(argparse.Namespace(limit=None), invest_news(a))
+    except Exception as e:  # noqa: BLE001 - the day's picks are already saved
+        log("Invest list failed: %s" % e)
     return 0
 
 
@@ -382,7 +397,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -405,6 +420,12 @@ def main(argv=None):
     if a.mode == "news":
         stock_news(market.universe(log)[0], P.next_session(today_ist()) if entry.to_eastern(entry.utc_now()).time() >= datetime.time(15, 30) else today_ist())
         return 0
+    if a.mode == "longterm":
+        from . import longterm
+        return longterm.run(a, invest_news(a))
+    if a.mode == "longtest":
+        from . import longterm
+        return longterm.test(a)
     if a.mode == "livetest":
         from . import livetest
         return livetest.run(a)

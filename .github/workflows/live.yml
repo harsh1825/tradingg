@@ -35,6 +35,7 @@ jobs:
       - name: Find live trades every 5 minutes
         continue-on-error: true
         env:
+          UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           UNTIL="${{ github.event.inputs.until }}"
