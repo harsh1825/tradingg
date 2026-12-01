@@ -372,7 +372,7 @@ def choose(daily, fdocs, info, news_get=None):
 
 # ---------------------------------------------------------------- the dummy portfolio (from today on)
 
-def portfolio_update(picks, daily, today):
+def portfolio_update(picks, daily, today, run_day=None):
     port = json.load(open(PORT)) if os.path.exists(PORT) else {"capital": CAPITAL, "cash": CAPITAL, "open": [], "closed": [], "since": today}
     for pos in list(port["open"]):
         if pos.get("pending"):
@@ -427,7 +427,8 @@ def portfolio_update(picks, daily, today):
         if alloc < p["close"]:
             continue
         port["cash"] -= alloc
-        port["open"].append({"symbol": p["symbol"], "name": p["name"], "signal_date": p["as_of"], "entry_date": p["as_of"],
+        sig = max(p["as_of"], run_day or p["as_of"])           # bought at the first open AFTER the list was made
+        port["open"].append({"symbol": p["symbol"], "name": p["name"], "signal_date": sig, "entry_date": sig,
                              "pending": True, "alloc": round(alloc, 2), "buy_up_to": p["plan"]["buy_up_to"],
                              "stop": p["plan"]["stop"], "target": p["plan"]["target"], "qty": 0, "entry": p["close"]})
         free -= 1
@@ -450,7 +451,8 @@ def run(a, news_get=None):
     fdocs, fstatus = update_fund(syms, market.ISIN)
     picks, n_rows, n_cands = choose({s: daily[s] for s in syms if s in daily}, fdocs, info, news_get)
     today = max((b[-1][0] for b in daily.values() if b), default=datetime.date.today().isoformat())
-    port = portfolio_update(picks, daily, today)
+    run_day = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
+    port = portfolio_update(picks, daily, today, run_day)
     doc = {"generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "as_of": today, "stocks": n_rows,
            "passed_trend": n_cands, "fundamentals": fstatus if fstatus != "ok" else "Upstox Company Fundamentals",
            "with_fundamentals": sum(1 for p in picks if p["fund_score"] is not None), "picks": picks,
