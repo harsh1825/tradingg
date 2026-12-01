@@ -62,6 +62,8 @@ nav button.on{color:var(--amber)}
 .sheet{position:fixed;inset:0;z-index:10;background:rgba(17,24,39,.35);display:none;align-items:flex-end}
 .sheet.open{display:flex}
 .panel{background:var(--bg);box-shadow:0 -8px 30px rgba(17,24,39,.12);width:100%;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:8px 16px calc(24px + var(--safe-b))}
+.x{position:fixed;z-index:60;top:calc(env(safe-area-inset-top) + 10px);right:14px;border:0;border-radius:999px;padding:9px 14px;font:600 14px inherit;font-family:inherit;background:#111827;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.2);display:none}
+.sheet.open .x{display:block}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child{white-space:normal}
 th{color:var(--muted);font-weight:500;font-size:12px}td:first-child,th:first-child{text-align:left}
@@ -88,7 +90,7 @@ svg text{fill:var(--muted);font-size:10px}
 </header>
 <main id="view"><div class="empty">Loading…</div></main>
 <nav id="nav"></nav>
-<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+<div class="sheet" id="sheet"><button class="x" data-close aria-label="Close">✕ Close</button><div class="panel" id="panel"></div></div>
 <script>
 "use strict";
 // ---------------------------------------------------------------- state
@@ -199,7 +201,7 @@ function pickCard(p,n){const L=p.side==="buy",q=share(p,S.amount),r=p.result,s=r
    ${r&&r.filled?`<div class="note num" style="margin-top:6px">In ${ampm(r.entry_time)} @ ${r.entry} → out ${ampm(r.exit_time)} @ ${r.exit}</div>`:r?`<div class="note num" style="margin-top:6px">Day range ${r.day_low} – ${r.day_high}${r.open?` · opened ${r.open}`:""}</div>`:""}
    ${(p.flags||[]).map(f=>`<span class="tag warn">${esc(f)}</span>`).join("")}</div>`}
 function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=p.side==="buy";
-  return `<div class="grab"></div><div class="row"><div>${side(p.side)} <b style="font-size:20px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
+  return `<div class="grab" data-close></div><div class="row"><div>${side(p.side)} <b style="font-size:20px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
   <div style="text-align:right">${r&&r.filled?`<div class="num ${cls(r.R)}" style="font-size:20px;font-weight:800">${r.R>0?"+":""}${r.R}R</div><div class="note">${esc(r.reason)}</div>`:r?`<div class="note">${esc(r.status)}</div>`:'<div class="note">waiting for the market</div>'}</div></div>
   ${r&&r.closes?`<div class="card" style="margin-top:12px">${pickChart(p)}</div>`:""}
   <div class="card" style="margin-top:12px"><h3>The order</h3><table class="num"><tr><td>Product</td><td>Intraday</td></tr><tr><td>Side</td><td>${L?"BUY":"SELL (short)"}</td></tr>
@@ -308,7 +310,7 @@ function sigCard(s){const o=s.outcome,sim=simTrade(s,S.amount,C.lev);
 function fmtDay(d){const x=new Date(d+"T00:00:00");return x.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}
 
 function detail(s){const o=s.outcome,t=s.tm,key=S.day+"|"+s.symbol+"|"+s.side+"|"+s.entry_time,j=journal(key)||{};
-  return `<div class="grab"></div><div class="row"><div>${side(s.side)} <b style="font-size:20px">${esc(sym(s.symbol))}</b><div class="note">${esc(s.name)}${s.industry?" · "+esc(s.industry):""}</div></div>
+  return `<div class="grab" data-close></div><div class="row"><div>${side(s.side)} <b style="font-size:20px">${esc(sym(s.symbol))}</b><div class="note">${esc(s.name)}${s.industry?" · "+esc(s.industry):""}</div></div>
   <div style="text-align:right"><div class="num ${cls(o.R)}" style="font-size:20px;font-weight:800">${o.R>0?"+":""}${o.R}R</div><div class="note">${esc(o.reason)}</div></div></div>
   <div class="card" style="margin-top:12px">${lineChart(s)}</div>
   <div class="card"><h3>The trade (skill rules)</h3><div class="timeline">
@@ -429,7 +431,7 @@ function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="bu
    ${t.status==="open"?`<tr><td>Price now</td><td>₹${t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
    <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}</div>`}
 function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
-  return `<div class="grab"></div><div>${side(t.side)} <b style="font-size:20px">${esc(sym(t.symbol))}</b><div class="note">${esc(t.name)}${t.industry?" · "+esc(t.industry):""}</div></div>
+  return `<div class="grab" data-close></div><div>${side(t.side)} <b style="font-size:20px">${esc(sym(t.symbol))}</b><div class="note">${esc(t.name)}${t.industry?" · "+esc(t.industry):""}</div></div>
   <div class="card" style="margin-top:12px"><h3>Why</h3><div>${esc(t.why)}.</div><div class="note" style="margin-top:6px">${esc(t.setup_name)} · signal bar ended ${esc(t.signal_time)} · volume ${t.volume_x}× normal</div></div>
   <div class="card"><h3>On Groww, right away</h3><ol style="padding-left:18px;margin:0">
    <li>${esc(sym(t.symbol))} → <b>${L_?"Buy":"Sell"}</b> → <b>Intraday</b> → <b>Limit</b> at <b>₹${t.chase_limit}</b> (fills at the market price up to that), qty <b>${q??"–"}</b> for ${inr(S.amount)}.</li>
@@ -439,7 +441,8 @@ function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
    <div class="note" style="margin-top:6px">The app's dummy trade enters at the next 5-minute bar's open, since the alert reaches you a minute or two late.</div></div>
   <div class="card"><h3>Money (5× intraday)</h3><table class="num"><tr><th>Amount</th><th>Qty</th><th>Max loss*</th><th>${t.status==="closed"?"Net":"At target*"}</th></tr>
    ${AMOUNTS.map(a=>{const qq=(t.qty||{})[String(a)],m=(t.money||{})[String(a)];return `<tr><td>${inr(a)}</td><td>${qq}</td><td class="neg">−${inr(qq*Math.abs(t.signal_price-t.stop))}</td><td class="${t.status==="closed"&&m?cls(m.net):"pos"}">${t.status==="closed"&&m?sgn(m.net):"+"+inr(qq*Math.abs(t.target-t.signal_price))}</td></tr>`}).join("")}</table>
-   <div class="note" style="margin-top:6px">*Before charges (about ₹60–80 a trade on Groww).</div></div>`}
+   <div class="note" style="margin-top:6px">*Before charges (about ₹60–80 a trade on Groww).</div></div>
+  <button class="btn" style="width:100%;margin-top:4px" data-close>Close</button>`}
 function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   if(!d&&!L.at){pollLive().then(()=>S.tab==="live"&&liveRefresh());return '<div class="empty">Loading live trades…</div>'}
   const today=istNow().toISOString().slice(0,10),isToday=d&&d.date===today;
@@ -479,18 +482,21 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.close!==undefined){closeSheet()}
   else if(t.dataset.j){const s=S.open;const k=S.day+"|"+key(s);const j=journal(k)||{};j.v=j.v===t.dataset.j?null:t.dataset.j;journal(k,j);openSheet(s)}
   else if(t.dataset.open){const s=find(t.dataset.open);if(s)openSheet(s)}
-  else if(t.dataset.pick){const p=pdoc().picks.find(x=>x.symbol===t.dataset.pick);if(p){$("#panel").innerHTML=pickDetail(p);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}}
+  else if(t.dataset.pick){const p=pdoc().picks.find(x=>x.symbol===t.dataset.pick);if(p)showSheet(pickDetail(p))}
   else if(t.dataset.psim){e.preventDefault();S.simSig=t.dataset.psim;closeSheet();S.tab="sim";view()}
   else if(t.dataset.split){S.split=t.dataset.split==="1";view()}
   else if(t.dataset.nf){S.nfilter=t.dataset.nf;view()}
-  else if(t.dataset.live){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.live);if(x){$("#panel").innerHTML=liveDetail(x);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}}
+  else if(t.dataset.live){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.live);if(x)showSheet(liveDetail(x))}
   else if(t.dataset.pday){await loadPicks(t.dataset.pday);S.tab="picks";view()}
 });
 document.addEventListener("change",async e=>{if(e.target.id==="day"){if(e.target.dataset.kind==="picks")await loadPicks(e.target.value);else await loadDay(e.target.value);view()}
   if(e.target.id==="simpick"||e.target.id==="ppick"){S.simSig=e.target.value;view()}});
 document.addEventListener("input",e=>{if(e.target.id==="jnote"&&S.open){const k=S.day+"|"+key(S.open);const j=journal(k)||{};j.note=e.target.value;journal(k,j)}});
-function openSheet(s){S.open=s;$("#panel").innerHTML=detail(s);$("#sheet").classList.add("open");document.body.style.overflow="hidden"}
-function closeSheet(){$("#sheet").classList.remove("open");document.body.style.overflow="";S.open=null}
+function showSheet(html){$("#panel").innerHTML=html;const sh=$("#sheet");if(!sh.classList.contains("open")){sh.classList.add("open");document.body.style.overflow="hidden";history.pushState({sheet:1},"")}$("#panel").scrollTop=0}
+function openSheet(s){S.open=s;showSheet(detail(s))}
+function hideSheet(){$("#sheet").classList.remove("open");document.body.style.overflow="";S.open=null}
+function closeSheet(){if(history.state&&history.state.sheet)history.back();else hideSheet()}
+window.addEventListener("popstate",()=>{if($("#sheet").classList.contains("open"))hideSheet()});
 
 async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}

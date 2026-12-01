@@ -25,13 +25,12 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: tradingg
-  cancel-in-progress: false
-
 jobs:
   run:
     if: github.event_name != 'push'
+    concurrency:                 # one engine run at a time; app-only deploys don't wait behind a long test
+      group: tradingg
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
