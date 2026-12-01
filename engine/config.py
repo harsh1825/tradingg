@@ -59,3 +59,6 @@ VIX = "^INDIAVIX"
 UNIVERSE_URLS = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
                  "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
                  "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"]
+
+# live trades during the day (engine/live.py, engine/livetest.py)
+LIVE_STOCKS = 200           # the most traded Nifty 500 stocks, checked every 5 minutes

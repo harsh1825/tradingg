@@ -382,7 +382,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -392,6 +392,7 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="ignore the cached history")
     ap.add_argument("--skip-scanner", action="store_true")
+    ap.add_argument("--until", default="15:20", help="live: stop at this IST time")
     a = ap.parse_args(argv)
     if a.mode in ("evening", "daily"):
         return run_evening(a)
@@ -404,6 +405,12 @@ def main(argv=None):
     if a.mode == "news":
         stock_news(market.universe(log)[0], P.next_session(today_ist()) if entry.to_eastern(entry.utc_now()).time() >= datetime.time(15, 30) else today_ist())
         return 0
+    if a.mode == "livetest":
+        from . import livetest
+        return livetest.run(a)
+    if a.mode == "live":
+        from . import live
+        return live.run(a)
     if a.mode == "research":
         from . import research
         return research.run(a)

@@ -1,0 +1,53 @@
+name: Tradingg live
+
+on:
+  schedule:
+    - cron: "35 3 * * 1-5"    # 9:05 AM IST: live trade finder, morning half (until 12:10)
+    - cron: "37 6 * * 1-5"    # 12:07 PM IST: afternoon half (until 3:20; waits for the morning half to finish)
+  workflow_dispatch:
+    inputs:
+      until:
+        description: "stop at this IST time (HH:MM)"
+        default: "15:20"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tradingg-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore cached price history
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: charts-live-${{ github.run_id }}
+          restore-keys: charts-
+      - name: Find live trades every 5 minutes
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          UNTIL="${{ github.event.inputs.until }}"
+          if [ -z "$UNTIL" ]; then
+            if [ "${{ github.event.schedule }}" = "35 3 * * 1-5" ]; then UNTIL=12:10; else UNTIL=15:20; fi
+          fi
+          python -m engine.run live --until "$UNTIL"
+      - name: Save the day
+        run: |
+          git config user.name "tradingg-bot"
+          git config user.email "tradingg-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Nothing new"; else
+            git commit -m "Live trades $(TZ=Asia/Kolkata date +%F)"
+            for i in 1 2 3; do git pull --rebase -X theirs origin main && git push && break; sleep 5; done
+          fi

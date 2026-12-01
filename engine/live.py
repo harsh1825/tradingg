@@ -1,0 +1,302 @@
+"""The live trade finder: on market days, every 5 minutes from 9:30 AM to 2:30 PM, checks the most
+traded Nifty 500 stocks for the setups in engine/intraday.py and posts each trade (buy or short,
+entry zone, stop, target, exit-by time) to live.json on the repo's `live` branch, which the app's Live
+tab reads every minute. Every trade is also followed with dummy money to its exit, so the day's
+right/wrong and ₹ per amount build up as the day goes. Nothing is ever placed with a broker.
+
+    python -m engine.run live --until 12:10      # GitHub runs it twice a day (a job may last 6 hours at most)
+"""
+
+import base64
+import datetime
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import config, day as D, intraday as I, market
+from .skills import entry
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+LIVE_DIR = os.path.join(DATA, "live")
+TEST = os.path.join(DATA, "livetest.json")
+BRANCH = "live"
+REPO = os.environ.get("GITHUB_REPOSITORY", "")
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+
+
+def log(m):
+    print(time.strftime("%H:%M:%S ", time.gmtime(time.time() + 19800)) + m, flush=True)
+
+
+def now_ist():
+    return entry.to_eastern(entry.utc_now()).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------- the live branch (GitHub contents API)
+
+def gh(method, path, body=None):
+    req = urllib.request.Request("https://api.github.com/repos/%s/%s" % (REPO, path), method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "Bearer " + TOKEN, "Accept": "application/vnd.github+json",
+                                          "User-Agent": "tradingg", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode() or "null")
+
+
+def ensure_branch():
+    try:
+        gh("GET", "git/ref/heads/" + BRANCH)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        sha = gh("GET", "git/ref/heads/main")["object"]["sha"]
+        gh("POST", "git/refs", {"ref": "refs/heads/" + BRANCH, "sha": sha})
+        log("Created the live branch")
+
+
+def read_live():
+    if not (REPO and TOKEN):
+        p = os.path.join(ROOT, ".cache", "live.json")
+        return (json.load(open(p)), None) if os.path.exists(p) else (None, None)
+    try:
+        doc = gh("GET", "contents/live.json?ref=" + BRANCH)
+        return json.loads(base64.b64decode(doc["content"]).decode()), doc["sha"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, None
+        raise
+
+
+SHA = {"v": None}
+
+
+def write_live(doc):
+    text = json.dumps(doc, separators=(",", ":"))
+    if not (REPO and TOKEN):
+        os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)
+        open(os.path.join(ROOT, ".cache", "live.json"), "w").write(text)
+        return
+    for attempt in range(3):
+        try:
+            body = {"message": "live %s" % doc["updated_at"], "content": base64.b64encode(text.encode()).decode(), "branch": BRANCH}
+            if SHA["v"]:
+                body["sha"] = SHA["v"]
+            SHA["v"] = gh("PUT", "contents/live.json", body)["content"]["sha"]
+            return
+        except urllib.error.HTTPError as e:
+            if e.code in (409, 422):
+                SHA["v"] = read_live()[1]
+                continue
+            log("Could not post live.json: HTTP %d" % e.code)
+            return
+        except Exception as e:  # noqa: BLE001
+            log("Could not post live.json: %s" % e)
+            time.sleep(3)
+
+
+# ---------------------------------------------------------------- data
+
+def fetch_intraday(sym):
+    k = urllib.parse.quote("NSE_EQ|" + market.ISIN[sym], safe="")
+    got, err = market._upstox_get("/intraday/%s/minutes/5" % k, tries=3)
+    if not got:
+        return None
+    return D.sessions_of(market.to_chart(sym, got, "5m"), sym)[1]
+
+
+def settings():
+    """The year test's chosen version when one passed, else the defaults (marked unproven)."""
+    prm, proven, test = dict(I.P), False, None
+    if os.path.exists(TEST):
+        test = json.load(open(TEST))
+        ch = test.get("chosen")
+        if ch:
+            prm.update(target_r=ch["target_r"], hold_bars=ch["hold_bars"], setups=ch["setups"])
+            proven = True
+    return prm, proven, test
+
+
+# ---------------------------------------------------------------- one trade
+
+def t_ist(ts):
+    return I.clock(ts).strftime("%H:%M")
+
+
+def new_trade(sym, info, setup, side, strength, bars, i, f, prm, n):
+    p = I.plan(setup, side, bars[i], f[i], prm)
+    sig_end = bars[i]["t"] + I.STEP
+    exit_by = min(sig_end + I.STEP * prm["hold_bars"], int(datetime.datetime.combine(
+        I.clock(bars[i]["t"]).date(), I.FLAT, I.clock(bars[i]["t"]).tzinfo).timestamp()))
+    why = I.WHY[setup] % ("high" if side == "buy" else "low") if "%s" in I.WHY[setup] else I.WHY[setup]
+    return dict(p, id="%s-%s-%d" % (sym[:-3], side, bars[i]["t"]), n=n, symbol=sym, name=info.get("name", sym[:-3]),
+                industry=info.get("industry", ""), setup_name=I.NAMES[setup], why=why, strength=round(strength, 2),
+                signal_t=bars[i]["t"], signal_time=t_ist(sig_end), exit_by=t_ist(exit_by),
+                volume_x=round(bars[i]["v"] / f[i]["vol"], 1), alert_time=now_ist().strftime("%H:%M"),
+                qty={str(a): I.qty_for(p["signal_price"], a) for a in config.AMOUNTS}, status="pending")
+
+
+def update(tr, bars, prm):
+    j = next((k for k, b in enumerate(bars) if b["t"] == tr["signal_t"] + I.STEP), None)
+    if j is None:
+        return
+    r = I.walk(tr, bars, j, prm)
+    if not r:
+        return
+    tr["status"] = r["status"]
+    for k in ("entry", "exit", "reason", "R", "now", "why_skipped"):
+        tr.pop(k, None) if k not in r else None
+    if r["status"] == "skipped":
+        tr["why_skipped"] = r["why"]
+        return
+    tr["entry"], tr["entry_time"] = r["entry"], t_ist(r["entry_time"])
+    if r["status"] == "closed":
+        tr.update(exit=r["exit"], exit_time=t_ist(r["exit_time"]), reason=r["reason"], R=r["R"])
+    else:
+        tr.update(now=round(r["now"], 2), R=r["R"])
+    tr["money"] = {}
+    for a in config.AMOUNTS:
+        m = I.money(tr, r, a)
+        if m:
+            tr["money"][str(a)] = {"qty": m["qty"], "net": m["net"], "charges": m["charges"]["total"], "gross": m["gross"]}
+    tr["result"] = ("right" if tr["money"].get("10000", {}).get("net", 0) > 0 else "wrong") if r["status"] == "closed" else None
+
+
+def totals(trades):
+    out = {}
+    for a in config.AMOUNTS:
+        k = str(a)
+        closed = [t for t in trades if t["status"] == "closed" and k in t.get("money", {})]
+        opn = [t for t in trades if t["status"] == "open" and k in t.get("money", {})]
+        out[k] = {"closed": len(closed), "right": sum(1 for t in closed if t["money"][k]["net"] > 0),
+                  "net": round(sum(t["money"][k]["net"] for t in closed), 2),
+                  "open_pnl": round(sum(t["money"][k]["net"] for t in opn), 2),
+                  "charges": round(sum(t["money"][k]["charges"] for t in closed), 2)}
+    return out
+
+
+# ---------------------------------------------------------------- the loop
+
+def run(a):
+    today = now_ist().date()
+    ok, why = entry.trading_day(today)
+    if not ok:
+        log("No market today (%s)" % why)
+        return 0
+    until = datetime.datetime.combine(today, datetime.time(*map(int, a.until.split(":"))))
+    rows, isin = market.universe(log)
+    info = {r["symbol"]: r for r in rows}
+    if a.offline:
+        return 0
+    from . import livetest
+    syms = [s for s in livetest.liquid(config.LIVE_STOCKS, log) if s in market.ISIN]
+    cache = market.load_cache()
+    prev = {}
+    for s in syms:
+        try:
+            sess = D.sessions_of(cache[s], s)[1]
+            ds = [d for d in sorted(sess) if d < today]
+            if ds:
+                prev[s] = sess[ds[-1]]
+        except Exception:  # noqa: BLE001
+            pass
+    prm, proven, test = settings()
+    ensure_branch() if REPO and TOKEN else None
+    doc, SHA["v"] = read_live()
+    if not doc or doc.get("date") != today.isoformat():
+        doc = {"date": today.isoformat(), "trades": []}
+    doc.update(stocks=len(syms), proven=proven, settings={k: prm[k] for k in ("target_r", "hold_bars", "setups", "max_open", "max_per_day")},
+               setup_names=I.NAMES, test=({k: test["chosen"]["stats"][k] for k in ("net", "trades", "win_rate", "profit_factor")}
+                                          if test and test.get("chosen") else None), status="running")
+    market.PACE["gap"] = 0.2
+    log("Live: %d stocks, %s settings %s; running until %s" % (len(syms), "PROVEN" if proven else "unproven", doc["settings"], a.until))
+    while True:
+        n = now_ist()
+        if n >= until or n.time() >= datetime.time(15, 20):
+            break
+        nxt = n.replace(second=0, microsecond=0) + datetime.timedelta(minutes=5 - n.minute % 5, seconds=50)
+        if n.time() < datetime.time(9, 20):
+            nxt = max(nxt, datetime.datetime.combine(today, datetime.time(9, 20, 50)))
+        doc.update(status="running", next_check=nxt.strftime("%H:%M"), updated_at=n.strftime("%H:%M:%S"))
+        wait = (nxt - now_ist()).total_seconds()
+        if wait > 0:
+            time.sleep(wait)
+        scan(doc, syms, info, prev, prm)
+        write_live(doc)
+    doc.update(status="closed for the day" if now_ist().time() >= datetime.time(15, 15) else "paused until the next run",
+               updated_at=now_ist().strftime("%H:%M:%S"), next_check=None)
+    write_live(doc)
+    if now_ist().time() >= datetime.time(15, 15):
+        save_day(doc)
+    return 0
+
+
+def scan(doc, syms, info, prev, prm):
+    t0 = time.time()
+    cutoff = time.time() - I.STEP                       # bars that started more than 5 minutes ago are complete
+    trades = doc["trades"]
+    busy = {t["symbol"] for t in trades if t["status"] in ("pending", "open")}
+    last_exit = {}
+    for t in trades:
+        if t["status"] == "closed" and t.get("exit_t"):
+            last_exit[t["symbol"]] = max(last_exit.get(t["symbol"], 0), t["exit_t"])
+    cands, got = [], 0
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        for s, sess in zip(syms, ex.map(fetch_intraday, syms)):
+            if not sess:
+                continue
+            d = max(sess)
+            if d.isoformat() != doc["date"]:
+                continue
+            bars = [b for b in sess[d] if b["t"] <= cutoff]
+            if len(bars) < 4:
+                continue
+            got += 1
+            for t in trades:
+                if t["symbol"] == s and t["status"] in ("pending", "open"):
+                    update(t, bars, prm)
+                    if t["status"] == "closed":
+                        t["exit_t"] = int(time.time())
+            if s in busy or time.time() - last_exit.get(s, 0) < prm["cooldown_bars"] * I.STEP:
+                continue
+            f = I.features(prev.get(s), bars)
+            i = len(bars) - 1
+            if any(t["symbol"] == s and t["signal_t"] >= bars[i]["t"] for t in trades):
+                continue
+            for setup, side, strength in I.signals_at(i, bars, f, prm["setups"]):
+                cands.append((strength, s, setup, side, bars, i, f))
+    cands.sort(key=lambda c: -c[0])
+    for strength, s, setup, side, bars, i, f in cands:
+        open_now = sum(1 for t in trades if t["status"] in ("pending", "open"))
+        if open_now >= prm["max_open"] or len([t for t in trades if t["status"] != "skipped"]) >= prm["max_per_day"]:
+            break
+        if any(t["symbol"] == s and t["status"] in ("pending", "open") for t in trades):
+            continue
+        tr = new_trade(s, info.get(s, {}), setup, side, strength, bars, i, f, prm, len(trades) + 1)
+        trades.append(tr)
+        log("NEW %s %s %s at %.2f stop %.2f target %.2f (%s)" % (tr["side"].upper(), s, setup, tr["signal_price"], tr["stop"],
+                                                                 tr["target"], tr["why"]))
+    doc["totals"] = totals(trades)
+    doc["last_check"] = now_ist().strftime("%H:%M")
+    doc["stocks_answered"] = got
+    log("Checked %d/%d stocks in %.0fs: %d trades today (%d open)" % (got, len(syms), time.time() - t0, len(trades),
+                                                                       sum(1 for t in trades if t["status"] in ("pending", "open"))))
+
+
+def save_day(doc):
+    os.makedirs(LIVE_DIR, exist_ok=True)
+    with open(os.path.join(LIVE_DIR, doc["date"] + ".json"), "w") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    idx_p = os.path.join(DATA, "live_index.json")
+    idx = json.load(open(idx_p)) if os.path.exists(idx_p) else {"days": []}
+    idx["days"] = [d for d in idx["days"] if d["date"] != doc["date"]]
+    idx["days"].append({"date": doc["date"], "trades": len([t for t in doc["trades"] if t["status"] == "closed"]),
+                        "totals": doc.get("totals", {}), "proven": doc.get("proven")})
+    idx["days"].sort(key=lambda d: d["date"])
+    with open(idx_p, "w") as fh:
+        json.dump(idx, fh, separators=(",", ":"))
+    log("Saved the day: %s" % doc.get("totals", {}).get("10000"))
