@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 YEAR = os.path.join(ROOT, ".cache", "year")
 OUT = os.path.join(ROOT, "data", "livetest.json")
 AMOUNT = 10000
-GRID = [(tr, hb) for tr in (1.0, 1.5, 2.0) for hb in (6, 12, 24)]
+GRID = [(tr, hb, sp) for sp in (0.35, 0.8, 1.2) for tr in (1.0, 1.5, 2.0) for hb in (12, 24, 60)]   # target R, bars held, smallest stop %
 SETUPS = list(I.NAMES)
 
 
@@ -77,7 +77,7 @@ def stock_trades(sym, text, rnd):
         f = I.features(prev, bars)
         sigs = [(i, s) for i in range(len(bars)) for s in I.signals_at(i, bars, f, SETUPS)]
         for g in GRID:
-            prm = dict(I.P, target_r=g[0], hold_bars=g[1])
+            prm = dict(I.P, target_r=g[0], hold_bars=g[1], stop_min_pct=g[2], stop_max_pct=max(I.P["stop_max_pct"], g[2] * 1.5))
             free_at = -1
             for i, (setup, side, strength) in sigs:
                 if i < free_at:
@@ -113,8 +113,9 @@ def stock_trades(sym, text, rnd):
 
 
 def portfolio(trades, setups, prm):
-    """The live limits on top: at most max_open at once and max_per_day a day, earliest signal first,
-    the stronger one first when two fire on the same bar."""
+    """Your plan on top: at most max_open at once and max_per_day a day, earliest signal first, the
+    stronger one first when two fire on the same bar, and no new trades once the day's closed trades
+    are down daily_stop."""
     by_day = {}
     for t in trades:
         if t["setup"] in setups:
@@ -122,11 +123,14 @@ def portfolio(trades, setups, prm):
     taken = []
     for d, ts in by_day.items():
         ts.sort(key=lambda x: (x["t"], -x["str"]))
-        live, n = [], 0
+        live, n, mine = [], 0, []
         for t in ts:
             live = [x for x in live if x["x"] > t["t"] + I.STEP]
             if len(live) >= prm["max_open"] or n >= prm["max_per_day"]:
                 continue
+            if sum(x["net"] for x in mine if x["x"] <= t["t"] + I.STEP) <= -prm["daily_stop"]:
+                continue
+            mine.append(t)
             live.append(t)
             taken.append(t)
             n += 1
@@ -211,7 +215,7 @@ def run(a):
     keep = set(days)
     grid, best = [], None
     for g in GRID:
-        prm = dict(I.P, target_r=g[0], hold_bars=g[1])
+        prm = dict(I.P, target_r=g[0], hold_bars=g[1], stop_min_pct=g[2])
         ts = [t for t in allt[g] if t["d"] in keep]
         per = {}
         for su in SETUPS:
@@ -220,13 +224,14 @@ def run(a):
         allset = stats(portfolio(ts, SETUPS, prm), days)
         good = [su for su in SETUPS if per[su]["net"] > 0 and per[su]["first_half"] > 0 and per[su]["second_half"] > 0]
         chosen = stats(portfolio(ts, good, prm), days) if good else None
-        grid.append({"target_r": g[0], "hold_bars": g[1], "setups": per, "all": allset, "good_setups": good, "good": chosen})
-        log("target %.1fR, hold %3d min: all setups %+8d (%d trades, PF %s) | good setups %s %s" % (
-            g[0], g[1] * 5, allset["net"], allset["trades"], allset["profit_factor"], good, chosen["net"] if chosen else "-"))
+        grid.append({"target_r": g[0], "hold_bars": g[1], "stop_min_pct": g[2], "setups": per, "all": allset, "good_setups": good, "good": chosen})
+        log("stop %.2f%%+, target %.1fR, hold %3d min: all setups %+8d (%d trades, PF %s, charges %d) | good setups %s %s" % (
+            g[2], g[0], g[1] * 5, allset["net"], allset["trades"], allset["profit_factor"], allset["charges"], good, chosen["net"] if chosen else "-"))
     # random baseline at the live defaults: the same number of trades each day as all setups took
-    base = next(x for x in grid if x["target_r"] == I.P["target_r"] and x["hold_bars"] == I.P["hold_bars"])
+    dg = (I.P["target_r"], I.P["hold_bars"], I.P["stop_min_pct"])
+    base = next(x for x in grid if (x["target_r"], x["hold_bars"], x["stop_min_pct"]) == dg)
     want = {}
-    for t in portfolio([t for t in allt[(I.P["target_r"], I.P["hold_bars"])] if t["d"] in keep], SETUPS, I.P):
+    for t in portfolio([t for t in allt[dg] if t["d"] in keep], SETUPS, I.P):
         want[t["d"]] = want.get(t["d"], 0) + 1
     rpick = []
     rby = {}
@@ -246,7 +251,9 @@ def run(a):
            "failed": len(failed), "defaults": {k: I.P[k] for k in ("target_r", "hold_bars", "stop_min_pct", "stop_max_pct", "stop_atr",
                                                                         "chase_r", "max_open", "max_per_day")},
            "names": I.NAMES, "grid": grid, "default_all": base["all"], "random": random_stats,
-           "chosen": ({"target_r": best["target_r"], "hold_bars": best["hold_bars"], "setups": best["good_setups"],
+           "plan": {"budget": config.BUDGET, "per_trade": config.PER_TRADE, "max_open": I.P["max_open"],
+                    "max_per_day": I.P["max_per_day"], "daily_stop": I.P["daily_stop"]},
+           "chosen": ({"target_r": best["target_r"], "hold_bars": best["hold_bars"], "stop_min_pct": best["stop_min_pct"], "setups": best["good_setups"],
                        "stats": best["good"]} if best else None),
            "note": ("Chosen from %d settings, so expect live results to be somewhat worse than this test." % len(GRID)) if best else
                    "No setting made money in both halves of the year after charges and beat random entries."}
@@ -254,6 +261,6 @@ def run(a):
     with open(OUT, "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
     log("Random entries: %+d (%d trades). Chosen: %s" % (random_stats["net"], random_stats["trades"],
-                                                         doc["chosen"] and {k: doc["chosen"][k] for k in ("target_r", "hold_bars", "setups")}))
+                                                         doc["chosen"] and {k: doc["chosen"][k] for k in ("target_r", "hold_bars", "stop_min_pct", "setups")}))
     log("Saved %s in %.0f min" % (OUT, (time.time() - t0) / 60))
     return 0

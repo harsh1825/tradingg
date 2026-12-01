@@ -205,7 +205,7 @@ def run(a):
            "amount_per_pick": AMOUNT, "leverage": config.LEVERAGE,
            "mood_days": {k: sum(1 for v in moods.values() if v == k) for k in ("up", "down", "sideways", "unknown")},
            "variants": {}}
-    labels = {"rules": "Tradingg rules (top 10, mood as one factor)", "hard_mood": "Mood as a switch (up: buys only, down: shorts only)",
+    labels = {"rules": "Tradingg rules (top %d, mood as one factor)" % config.PICKS_PER_DAY, "hard_mood": "Mood as a switch (up: buys only, down: shorts only)",
               "no_mood": "Mood ignored", "top5": "Top 5 only (mood as one factor)", "random": "Random stocks, same orders (no skill)"}
     for k, v in variants.items():
         st = stats(v, days)

@@ -115,7 +115,9 @@ def settings():
         test = json.load(open(TEST))
         ch = test.get("chosen")
         if ch:
-            prm.update(target_r=ch["target_r"], hold_bars=ch["hold_bars"], setups=ch["setups"])
+            prm.update(target_r=ch["target_r"], hold_bars=ch["hold_bars"], setups=ch["setups"],
+                       stop_min_pct=ch.get("stop_min_pct", prm["stop_min_pct"]),
+                       stop_max_pct=max(prm["stop_max_pct"], 1.5 * ch.get("stop_min_pct", prm["stop_min_pct"])))
             proven = True
     return prm, proven, test
 
@@ -208,7 +210,8 @@ def run(a):
     doc, SHA["v"] = read_live()
     if not doc or doc.get("date") != today.isoformat():
         doc = {"date": today.isoformat(), "trades": []}
-    doc.update(stocks=len(syms), proven=proven, settings={k: prm[k] for k in ("target_r", "hold_bars", "setups", "max_open", "max_per_day")},
+    doc.update(stocks=len(syms), proven=proven, plan={"budget": config.BUDGET, "per_trade": config.PER_TRADE},
+               settings={k: prm[k] for k in ("target_r", "hold_bars", "setups", "max_open", "max_per_day", "daily_stop", "stop_min_pct")},
                setup_names=I.NAMES, test=({k: test["chosen"]["stats"][k] for k in ("net", "trades", "win_rate", "profit_factor")}
                                           if test and test.get("chosen") else None), status="running")
     market.PACE["gap"] = 0.2
@@ -273,6 +276,12 @@ def scan(doc, syms, info, prev, prm):
             for setup, side, strength in I.signals_at(i, bars, f, prm["setups"]):
                 cands.append((strength, s, setup, side, bars, i, f))
     cands.sort(key=lambda c: -c[0])
+    doc["totals"] = totals(trades)
+    k = str(config.PER_TRADE)
+    day_pnl = doc["totals"][k]["net"] + doc["totals"][k]["open_pnl"]
+    doc["daily_stop_hit"] = doc.get("daily_stop_hit") or day_pnl <= -prm["daily_stop"]
+    if doc["daily_stop_hit"]:
+        cands = []
     for strength, s, setup, side, bars, i, f in cands:
         open_now = sum(1 for t in trades if t["status"] in ("pending", "open"))
         if open_now >= prm["max_open"] or len([t for t in trades if t["status"] != "skipped"]) >= prm["max_per_day"]:

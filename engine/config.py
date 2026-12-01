@@ -26,7 +26,7 @@ HISTORY = "90d"             # 5-minute history for the time machine (Upstox has 
 MIN_PRICE = 50.0            # skip stocks under Rs 50
 MIN_TURNOVER_CR = 20.0      # morning picks: at least Rs 20 crore traded a day (easy fills)
 MIN_HISTORY_FILLS = 6       # morning picks: the rule must have traded at least 6 times on the stock
-PICKS_PER_DAY = 10
+PICKS_PER_DAY = 2            # your plan: ₹20,000 wallet, ₹10,000 a trade -> the best 2 morning picks
 MOOD_FILTER = "soft"        # "soft": the market's trend is one factor in the score; True: uptrend buys only / downtrend shorts only; False: ignored
 MOOD_WITH = 0.03            # soft mood: score bonus for a pick that goes with Nifty's trend
 MOOD_AGAINST = 0.05         # soft mood: score penalty for a pick against it (it needs a stronger setup to make the list)
@@ -62,3 +62,10 @@ UNIVERSE_URLS = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500l
 
 # live trades during the day (engine/live.py, engine/livetest.py)
 LIVE_STOCKS = 200           # the most traded Nifty 500 stocks, checked every 5 minutes
+
+# your plan (Live tab and the dummy record follow it)
+BUDGET = 20000              # money in your Groww wallet
+PER_TRADE = 10000           # your own money on each trade (x5 intraday = ~₹50,000 of stock)
+LIVE_MAX_OPEN = 2           # at most 2 trades open at once (2 x ₹10,000 = the whole wallet)
+LIVE_MAX_PER_DAY = 4        # at most 4 trades a day
+DAILY_STOP = 600            # no new trades once the day is down this much (~3% of the wallet), counting open trades
