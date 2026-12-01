@@ -505,6 +505,21 @@ function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
    ${AMOUNTS.map(a=>{const qq=(t.qty||{})[String(a)],m=(t.money||{})[String(a)];return `<tr><td>${inr(a)}</td><td>${qq}</td><td class="neg">−${inr(qq*Math.abs(t.signal_price-t.stop))}</td><td class="${t.status==="closed"&&m?cls(m.net):"pos"}">${t.status==="closed"&&m?sgn(m.net):"+"+inr(qq*Math.abs(t.target-t.signal_price))}</td></tr>`}).join("")}</table>
    <div class="note" style="margin-top:6px">*Before charges (about ₹60–80 a trade on Groww).</div></div>
   <button class="btn" style="width:100%;margin-top:4px" data-close>Close</button>`}
+function hm(x){if(!x)return null;const[a,b]=x.split(":").map(Number);return a*60+b}
+function dayCard(d,T,tr,a){const taken=tr.filter(t=>t.status==="open"||t.status==="closed"),net=(T.net||0)+(T.open_pnl||0);
+  const ev=[];taken.forEach(t=>{const e=hm(t.entry_time),x=t.status==="closed"?hm(t.exit_time):24*60;if(e!=null){ev.push([e,1]);ev.push([Math.max(e,x),-1])}});
+  ev.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);let cur=0,peak=0;ev.forEach(([,k])=>{cur+=k;peak=Math.max(peak,cur)});
+  const pts=[[555,0]];let run=0;taken.filter(t=>t.status==="closed").sort((p,q)=>hm(p.exit_time)-hm(q.exit_time)).forEach(t=>{run+=((t.money||{})[a]||{}).net||0;pts.push([hm(t.exit_time),run])});
+  const nowM=Math.min(930,Math.max(555,(()=>{const n=istNow();return n.getHours()*60+n.getMinutes()})()));if(T.open_pnl)pts.push([nowM,run+T.open_pnl]);
+  const w=340,h=120,vals=pts.map(p=>p[1]).concat([0]),lo=Math.min(...vals),hi=Math.max(...vals),x=m=>8+(m-555)*(w-16)/375,y=v=>h-16-(v-lo)/((hi-lo)||1)*(h-26);
+  const path=pts.map((p,i)=>(i?`L${x(p[0])},${y(pts[i-1][1])} `:"")+`L${x(p[0])},${y(p[1])}`).join(" ").replace(/^L/,"M");
+  const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Profit through the day"><line x1="8" x2="${w-8}" y1="${y(0)}" y2="${y(0)}" stroke="#e4e7eb"/>
+   <path d="${path}" fill="none" stroke="${net>=0?"#16a34a":"#dc2626"}" stroke-width="2"/><text x="8" y="${h-2}">9:15</text><text x="${w/2}" y="${h-2}" text-anchor="middle">12:30</text><text x="${w-8}" y="${h-2}" text-anchor="end">3:30</text></svg>`;
+  return `<div class="card"><h3>If you took every trade today · ${inr(S.amount)} each</h3>
+   <div class="big num ${cls(net)}">${sgn(net)}</div>
+   <div class="note">${T.closed||0} closed (${T.right||0} right, ${(T.closed||0)-(T.right||0)} wrong): <b>${sgn(T.net||0)}</b> after ${inr(T.charges||0)} charges${T.open_pnl?` · still open: ${sgn(T.open_pnl)}`:""}. Exits exactly as planned (stop, target or exit-by time, all out by 3:15).</div>
+   <div style="margin-top:8px">${svg}</div>
+   <div class="note" style="margin-top:4px">Most open at the same time: <b>${peak}</b>, so taking every trade needed <b>${inr(peak*S.amount)}</b> of your money at the peak.${peak*S.amount>20000?" That's more than your ₹20,000: with ₹20k you can only take 2 at once.":""}${d.date==="2026-12-01"?" Today the finder started at 11:50 AM; from tomorrow it runs the whole day.":""}</div></div>`}
 function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   if(!d&&!L.at){pollLive().then(()=>S.tab==="live"&&liveRefresh());return '<div class="empty">Loading live trades…</div>'}
   const today=istNow().toISOString().slice(0,10),isToday=d&&d.date===today;
@@ -518,8 +533,7 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   const plan=`<div class="card"><h3>How to use it</h3><div>New trades can appear <b>any time from 9:30 AM to 2:30 PM</b>, up to ${pl.new_per_check??2} every 5 minutes, so whenever you open the app there may be something to take.</div>
    <div class="note" style="margin-top:6px">Your rules for real money: ${inr((d.plan||{}).per_trade||10000)} a trade, at most ${d.my_max_open??2} open at once on Groww, and stop for the day if you're down ${inr(pl.daily_stop??600)}. Only take trades under <b>Enter now</b>: older ones have already moved.</div></div>`;
   const T=(d.totals||{})[a]||{},tr=d.trades||[],now_=tr.filter(fresh),act=tr.filter(t=>(t.status==="pending"||t.status==="open")&&!fresh(t)),done=tr.filter(t=>t.status==="closed"),skip=tr.filter(t=>t.status==="skipped");
-  return head+warn+plan+`<div class="card"><h3>Today with ${inr(S.amount)} a trade</h3><div class="big num ${cls((T.net||0)+(T.open_pnl||0))}">${sgn((T.net||0)+(T.open_pnl||0))}</div>
-   <div class="note">${T.closed||0} closed (${T.right||0} right, ${(T.closed||0)-(T.right||0)} wrong): ${sgn(T.net||0)} after ${inr(T.charges||0)} charges${act.length?` · ${act.length} open: ${sgn(T.open_pnl||0)} so far`:""}</div></div>
+  return head+warn+dayCard(d,T,tr,a)+plan+`
    <h3 class="sec">Enter now</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh right now. The next check is at ${esc(d.next_check||"the next 5 minutes")}; this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
