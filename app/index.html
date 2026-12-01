@@ -462,6 +462,7 @@ function invTest(X){if(!X)return '<div class="card"><h3>5-year test</h3><div cla
   const ys=Object.keys(R.years);
   return `<div class="card"><h3>5-year test · ${inr(X.capital)} in ${X.slots} stocks</h3>${testCurve(X)}
    <table class="num" style="margin-top:8px"><tr><th style="text-align:left"></th><th>A year</th><th>Total</th><th>Worst dip</th></tr>${row(R)}${row(N)}${row(Rd)}</table>
+   ${Rd&&Rd.spread?`<div class="note" style="margin-top:6px"><b>Rules beat ${Rd.spread.rules_beat} of ${Rd.spread.draws} random portfolios</b> (random ones ranged ${Rd.spread.worst_total_pct}% to ${Rd.spread.best_total_pct}% in total).</div>`:""}
    <div class="note" style="margin-top:6px">${R.trades} trades, ${R.win_rate}% in profit, held ${R.avg_days} sessions on average (targets ${R.exits.target}, stops ${R.exits.stop}, 3-month exits ${R.exits.time}). ${esc(X.note)}</div>
    <table class="num" style="margin-top:8px"><tr><th style="text-align:left">Year</th><th>Invest</th><th>Nifty</th></tr>${ys.map(y=>`<tr><td style="text-align:left">${y}</td><td class="${cls(R.years[y])}">${R.years[y]}%</td><td class="${cls((N||{years:{}}).years[y])}">${N&&N.years[y]!=null?N.years[y]+"%":"–"}</td></tr>`).join("")}</table></div>`}
 

@@ -579,16 +579,30 @@ def test(a):
     log("5-year test: %d stocks, %d months" % (len(daily), len(months)))
     rules = simulate(lambda di, k: ranked_on(di, k)[0], "Invest rules (technical part)")
 
-    def rand_pick(di, k):
-        pool = []
-        for s, bars in daily.items():
-            j = idx[s].get(days[di - 1])
-            if j is not None and j >= 259:
-                t = tech(bars[:j + 1])
-                if t and t["checks"]["liquid"] and t["checks"]["affordable"]:
-                    pool.append({"symbol": s, "t": t})
-        return rnd.sample(pool, min(k, len(pool)))
-    randoms = simulate(rand_pick, "Random liquid Nifty 500 stocks, same stops and targets")
+    pools = {}
+
+    def pool_on(di):
+        if di not in pools:
+            pool = []
+            for s, bars in daily.items():
+                j = idx[s].get(days[di - 1])
+                if j is not None and j >= 259:
+                    t = tech(bars[:j + 1])
+                    if t and t["checks"]["liquid"] and t["checks"]["affordable"]:
+                        pool.append({"symbol": s, "t": t})
+            pools[di] = pool
+        return pools[di]
+
+    draws = []
+    for seed in range(1, 21):                    # 20 random portfolios: luck has a wide range
+        rr = random.Random(seed)
+        draws.append(simulate(lambda di, k, rr=rr: rr.sample(pool_on(di), min(k, len(pool_on(di)))),
+                              "Random liquid Nifty 500 stocks, same stops and targets (median of 20)"))
+    draws.sort(key=lambda x: x["total_pct"])
+    randoms = dict(draws[len(draws) // 2])
+    randoms["spread"] = {"worst_total_pct": draws[0]["total_pct"], "best_total_pct": draws[-1]["total_pct"],
+                         "p10_total_pct": draws[2]["total_pct"], "p90_total_pct": draws[-3]["total_pct"],
+                         "rules_beat": sum(1 for x in draws if rules["total_pct"] > x["total_pct"]), "draws": len(draws)}
     nb = {b[0]: b[4] for b in nifty}
     nd = [d for d in days[months[0]:] if d in nb]
     nifty_s = None
