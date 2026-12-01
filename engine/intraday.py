@@ -25,7 +25,8 @@ FLAT = datetime.time(15, 15)
 P = {  # the live defaults; the year test tries others and the live scanner adopts the one that passed
     "target_r": 1.5, "hold_bars": 12, "stop_min_pct": 0.35, "stop_max_pct": 0.9, "stop_atr": 1.2, "chase_r": 0.3,
     "setups": ["vwap_bounce", "momentum_burst", "orb_volume", "squeeze_break"],
-    "max_open": config.LIVE_MAX_OPEN, "max_per_day": config.LIVE_MAX_PER_DAY, "daily_stop": config.DAILY_STOP, "cooldown_bars": 6,
+    "max_open": 99, "max_per_day": config.LIVE_MAX_PER_DAY, "new_per_check": config.LIVE_NEW_PER_CHECK,
+    "daily_stop": config.DAILY_STOP, "cooldown_bars": 6,
 }
 NAMES = {"vwap_bounce": "VWAP bounce in a trend", "momentum_burst": "Momentum burst to a new day high/low",
          "orb_volume": "Opening-range breakout on volume", "squeeze_break": "Breakout from a quiet midday range"}

@@ -123,13 +123,14 @@ def portfolio(trades, setups, prm):
     taken = []
     for d, ts in by_day.items():
         ts.sort(key=lambda x: (x["t"], -x["str"]))
-        live, n, mine = [], 0, []
+        live, n, mine, per_bar = [], 0, [], {}
         for t in ts:
             live = [x for x in live if x["x"] > t["t"] + I.STEP]
-            if len(live) >= prm["max_open"] or n >= prm["max_per_day"]:
+            if len(live) >= prm["max_open"] or n >= prm["max_per_day"] or per_bar.get(t["t"], 0) >= prm.get("new_per_check", 99):
                 continue
-            if sum(x["net"] for x in mine if x["x"] <= t["t"] + I.STEP) <= -prm["daily_stop"]:
+            if prm.get("enforce_daily_stop") and sum(x["net"] for x in mine if x["x"] <= t["t"] + I.STEP) <= -prm["daily_stop"]:
                 continue
+            per_bar[t["t"]] = per_bar.get(t["t"], 0) + 1
             mine.append(t)
             live.append(t)
             taken.append(t)
@@ -251,8 +252,8 @@ def run(a):
            "failed": len(failed), "defaults": {k: I.P[k] for k in ("target_r", "hold_bars", "stop_min_pct", "stop_max_pct", "stop_atr",
                                                                         "chase_r", "max_open", "max_per_day")},
            "names": I.NAMES, "grid": grid, "default_all": base["all"], "random": random_stats,
-           "plan": {"budget": config.BUDGET, "per_trade": config.PER_TRADE, "max_open": I.P["max_open"],
-                    "max_per_day": I.P["max_per_day"], "daily_stop": I.P["daily_stop"]},
+           "plan": {"budget": config.BUDGET, "per_trade": config.PER_TRADE, "new_per_check": I.P["new_per_check"],
+                    "max_per_day": I.P["max_per_day"]},
            "chosen": ({"target_r": best["target_r"], "hold_bars": best["hold_bars"], "stop_min_pct": best["stop_min_pct"], "setups": best["good_setups"],
                        "stats": best["good"]} if best else None),
            "note": ("Chosen from %d settings, so expect live results to be somewhat worse than this test." % len(GRID)) if best else

@@ -66,6 +66,8 @@ LIVE_STOCKS = 200           # the most traded Nifty 500 stocks, checked every 5 
 # your plan (Live tab and the dummy record follow it)
 BUDGET = 20000              # money in your Groww wallet
 PER_TRADE = 10000           # your own money on each trade (x5 intraday = ~₹50,000 of stock)
-LIVE_MAX_OPEN = 2           # at most 2 trades open at once (2 x ₹10,000 = the whole wallet)
-LIVE_MAX_PER_DAY = 4        # at most 4 trades a day
-DAILY_STOP = 600            # no new trades once the day is down this much (~3% of the wallet), counting open trades
+LIVE_NEW_PER_CHECK = 2      # at most 2 new trades each 5-minute check (the strongest), all day from 9:30 to 2:30
+LIVE_MAX_PER_DAY = 40       # a safety cap only
+LIVE_FRESH_MIN = 10         # a trade counts as "enter now" for 10 minutes after its alert
+MY_MAX_OPEN = 2             # your own rule: at most 2 open at once on Groww (2 x ₹10,000 = the whole wallet)
+DAILY_STOP = 600            # your own rule: stop for the day once you're down this much (~3% of the wallet)

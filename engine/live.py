@@ -138,7 +138,8 @@ def new_trade(sym, info, setup, side, strength, bars, i, f, prm, n):
                 industry=info.get("industry", ""), setup_name=I.NAMES[setup], why=why, strength=round(strength, 2),
                 signal_t=bars[i]["t"], signal_time=t_ist(sig_end), exit_by=t_ist(exit_by),
                 volume_x=round(bars[i]["v"] / f[i]["vol"], 1), alert_time=now_ist().strftime("%H:%M"),
-                qty={str(a): I.qty_for(p["signal_price"], a) for a in config.AMOUNTS}, status="pending")
+                qty={str(a): I.qty_for(p["signal_price"], a) for a in config.AMOUNTS}, status="pending",
+                alert_ts=int(time.time()))
 
 
 def update(tr, bars, prm):
@@ -211,7 +212,8 @@ def run(a):
     if not doc or doc.get("date") != today.isoformat():
         doc = {"date": today.isoformat(), "trades": []}
     doc.update(stocks=len(syms), proven=proven, plan={"budget": config.BUDGET, "per_trade": config.PER_TRADE},
-               settings={k: prm[k] for k in ("target_r", "hold_bars", "setups", "max_open", "max_per_day", "daily_stop", "stop_min_pct")},
+               settings={k: prm[k] for k in ("target_r", "hold_bars", "setups", "new_per_check", "max_per_day", "daily_stop", "stop_min_pct")},
+               my_max_open=config.MY_MAX_OPEN, fresh_min=config.LIVE_FRESH_MIN,
                setup_names=I.NAMES, test=({k: test["chosen"]["stats"][k] for k in ("net", "trades", "win_rate", "profit_factor")}
                                           if test and test.get("chosen") else None), status="running")
     market.PACE["gap"] = 0.2
@@ -276,20 +278,17 @@ def scan(doc, syms, info, prev, prm):
             for setup, side, strength in I.signals_at(i, bars, f, prm["setups"]):
                 cands.append((strength, s, setup, side, bars, i, f))
     cands.sort(key=lambda c: -c[0])
-    doc["totals"] = totals(trades)
-    k = str(config.PER_TRADE)
-    day_pnl = doc["totals"][k]["net"] + doc["totals"][k]["open_pnl"]
-    doc["daily_stop_hit"] = doc.get("daily_stop_hit") or day_pnl <= -prm["daily_stop"]
-    if doc["daily_stop_hit"]:
-        cands = []
+    new = 0
     for strength, s, setup, side, bars, i, f in cands:
         open_now = sum(1 for t in trades if t["status"] in ("pending", "open"))
-        if open_now >= prm["max_open"] or len([t for t in trades if t["status"] != "skipped"]) >= prm["max_per_day"]:
+        if (open_now >= prm["max_open"] or new >= prm["new_per_check"]
+                or len([t for t in trades if t["status"] != "skipped"]) >= prm["max_per_day"]):
             break
         if any(t["symbol"] == s and t["status"] in ("pending", "open") for t in trades):
             continue
         tr = new_trade(s, info.get(s, {}), setup, side, strength, bars, i, f, prm, len(trades) + 1)
         trades.append(tr)
+        new += 1
         log("NEW %s %s %s at %.2f stop %.2f target %.2f (%s)" % (tr["side"].upper(), s, setup, tr["signal_price"], tr["stop"],
                                                                  tr["target"], tr["why"]))
     doc["totals"] = totals(trades)
