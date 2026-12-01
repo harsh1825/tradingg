@@ -225,6 +225,9 @@ def run(a):
         if wait > 0:
             time.sleep(wait)
         scan(doc, syms, info, prev, prm)
+        n2 = now_ist()
+        doc.update(updated_at=n2.strftime("%H:%M:%S"),
+                   next_check=(n2.replace(second=0, microsecond=0) + datetime.timedelta(minutes=5 - n2.minute % 5)).strftime("%H:%M"))
         write_live(doc)
     doc.update(status="closed for the day" if now_ist().time() >= datetime.time(15, 15) else "paused until the next run",
                updated_at=now_ist().strftime("%H:%M:%S"), next_check=None)
