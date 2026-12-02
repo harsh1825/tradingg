@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: tradingg-live
@@ -43,6 +44,13 @@ jobs:
             if [ "${{ github.event.schedule }}" = "35 3 * * 1-5" ]; then UNTIL=12:10; else UNTIL=15:20; fi
           fi
           python -m engine.run live --until "$UNTIL"
+      - name: Start the evening run (backup for GitHub's unreliable 3:40 PM schedule)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          H=$(TZ=Asia/Kolkata date +%H%M)
+          if [ "$H" -ge 1515 ]; then gh workflow run tradingg.yml -f mode=evening || true; fi
       - name: Save the day
         run: |
           git config user.name "tradingg-bot"
