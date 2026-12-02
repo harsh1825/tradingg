@@ -585,7 +585,12 @@ async function price(symbol,force){const u=UNI.bySym[symbol];if(!u)return null;c
   if(!force&&MD.at[symbol]&&now-MD.at[symbol]<8000)return MD.c[symbol];
   try{const cs=await candles1m(u.isin);MD.c[symbol]=cs;MD.at[symbol]=now;return cs}catch(e){return MD.c[symbol]||null}}
 const LT={p:{},t:{},cp:{},on:false,err:null,at:null};
-function upxTok(){return store("upx")||""}
+function upxTok(){return store("upx")||LT.idb||""}
+function idb(op,val){return new Promise(res=>{try{const rq=indexedDB.open("tradingg",1);rq.onupgradeneeded=()=>rq.result.createObjectStore("kv");
+  rq.onsuccess=()=>{const tx=rq.result.transaction("kv",op==="get"?"readonly":"readwrite"),st=tx.objectStore("kv");
+    const r2=op==="get"?st.get("upx"):op==="del"?st.delete("upx"):st.put(val,"upx");r2.onsuccess=()=>res(r2.result||null);r2.onerror=()=>res(null)};rq.onerror=()=>res(null)}catch(e){res(null)}})}
+async function tokenBoot(){try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+  const ls=store("upx"),db=await idb("get");if(ls&&!db)idb("put",ls);if(!ls&&db){store("upx",db);LT.idb=db}}
 function lastPx(symbol){if(LT.p[symbol]&&Date.now()-LT.t[symbol]<20000)return LT.p[symbol];const cs=MD.c[symbol];return cs&&cs.length?cs[cs.length-1].c:null}
 async function ticks(symbols){const tok=upxTok();if(!tok)return false;await loadUniverse();
   const keys=["NSE_INDEX|Nifty 50"].concat([...new Set(symbols)].filter(x=>UNI.bySym[x]).map(x=>"NSE_EQ|"+UNI.bySym[x].isin));
@@ -739,7 +744,7 @@ function tokenSheet(msg){const has=!!upxTok();
   <p class="note">It's stored only on this phone and is sent only to Upstox. It's read-only: it can't place orders or move money. It isn't included in the simulator backup code.</p>
   <input id="tok_in" class="inp" type="password" autocomplete="off" placeholder="${has?"Saved (paste a new one to replace)":"Paste the token here"}">
   <div class="row" style="margin-top:10px;gap:8px"><button class="btn primary" style="flex:1" data-tok="save">Save</button>${has?'<button class="btn" data-tok="remove">Remove</button>':""}</div>
-  ${msg?`<div class="tag ${/on\./.test(msg)?"ok":"warn"}" style="margin-top:10px">${esc(msg)}</div>`:has?`<div class="note" style="margin-top:10px">${LT.on?"● Live prices are on.":"Saved. Live prices start during market hours."}</div>`:""}
+  ${msg?`<div class="tag ${/on\./.test(msg)?"ok":"warn"}" style="margin-top:10px">${esc(msg)}</div>`:has?`<div class="tag ok" style="margin-top:10px">Token saved on this phone. ${marketHours()?(LT.on?"● Prices are live.":"Connecting…"):"Prices tick from 9:15 AM to 3:30 PM."} You don't need to paste it again.</div>`:""}
   <button class="btn" style="width:100%;margin-top:12px" data-close>Close</button>`}
 function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos.reduce((a,p)=>a+unreal(p),0),eq=equity(),closedToday=W.closed.filter(p=>p.day===today);
   const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
@@ -751,7 +756,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
    ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}
    <tr><td><b>Total value</b></td><td><b class="${cls(eq-W.start)}">${inr(eq)}</b> <span class="note">(${sgn(eq-W.start)} since ${esc(fmtDay(W.created))})</span></td></tr>
    <tr><td>Today</td><td class="${cls(tnet)}">${sgn(tnet)}</td></tr></table>
-   <div class="note" style="margin-top:6px">${LT.on?`<b class="pos">● Live prices</b> from Upstox, every 2 seconds`:`Prices from 1-minute candles, about a minute behind. <a href="#" data-goto="token">Turn on live prices</a>`}${LT.err?` · <span class="neg">${esc(LT.err)}</span>`:""}</div></div>
+   <div class="note" style="margin-top:6px">${upxTok()?(marketHours()?(LT.on?`<b class="pos">● Live prices</b> from Upstox, every 2 seconds`:"Live prices: connecting…"):`Live prices are <b>on</b> (token saved). They tick from 9:15 AM to 3:30 PM; the market is closed now.`):`Prices from 1-minute candles, about a minute behind. <a href="#" data-goto="token">Turn on live prices</a>`}${LT.err?` · <span class="neg">${esc(LT.err)}</span>`:""}</div></div>
   ${ticketHtml()}
   ${W.pos.length?`<h3 class="sec">Open positions</h3>${W.pos.map(p=>{const px=lastPx(p.symbol),u=unreal(p);return `<div class="card"><div class="row"><div>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry} · ${hhmm(p.entry_ts)}</span></div><div class="num ${cls(u)}" style="font-weight:800">${sgn(u)}</div></div>
     <div class="note" style="margin:4px 0 8px">now ₹${px??"…"}${p.sl?` · stop ₹${p.sl}`:""}${p.tgt?` · target ₹${p.tgt}`:""}</div>
@@ -789,8 +794,8 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
   else if(t.dataset.goto==="token"){e.preventDefault();showSheet(tokenSheet())}
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
-  else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Live prices are on.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
-    else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
+  else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());idb("put",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Saved. Live prices are on. You won't need to paste it again.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
+    else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}idb("del");LT.idb=null;LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
   else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
   else if(t.dataset.tside){readTicket();W.ticket.side=t.dataset.tside;W.err=null;simSave();$("#view").innerHTML=simTab()}
   else if(t.dataset.ttype){readTicket();W.ticket.type=t.dataset.ttype;W.err=null;simSave();$("#view").innerHTML=simTab()}
@@ -836,7 +841,7 @@ async function boot(){
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-  niftyNow().then(niftyBar);loadUniverse().then(()=>{if(S.tab==="wallet")simRefresh(true)});simSync().catch(()=>{});
+  await tokenBoot();niftyNow().then(niftyBar);loadUniverse().then(()=>{if(S.tab==="wallet")simRefresh(true)});simSync().catch(()=>{});
 }
 boot();
 </script>
