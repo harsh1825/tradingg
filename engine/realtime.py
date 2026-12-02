@@ -103,7 +103,9 @@ def run(doc, syms, info, prev, prm, until, L):
                 changed |= manage(t, None, last[t["symbol"]], prm, L)
         # a 5-minute window just ended: roll up and look for setups
         w = int(now) - int(now) % I.STEP - I.STEP
-        if w not in done_windows and now >= w + I.STEP + 2:
+        have = sum(1 for s in syms if sum(1 for k in mins[s] if w <= k < w + I.STEP) == 5)
+        if w not in done_windows and now >= w + I.STEP + 2 and (have >= 0.97 * len(syms) or now >= w + I.STEP + 15
+                                                                   or w < first_window + I.STEP):
             done_windows.add(w)
             cands = []
             for s in syms:
