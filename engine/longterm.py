@@ -131,6 +131,9 @@ def update_daily(syms, years=5.2, log=log):
     return have
 
 
+LIMITED = {"n": 0}
+
+
 def upstox_api(path):
     req = urllib.request.Request("https://api.upstox.com" + path, headers={
         "Accept": "application/json", "Authorization": "Bearer " + TOKEN, "User-Agent": "tradingg"})
@@ -139,10 +142,12 @@ def upstox_api(path):
         try:
             with urllib.request.urlopen(req, timeout=25) as r:
                 doc = json.loads(r.read().decode())
+            LIMITED["n"] = 0
             return doc.get("data") if doc.get("status") == "success" else None
         except urllib.error.HTTPError as e:
             if e.code == 429:
-                time.sleep(20)
+                LIMITED["n"] += 1
+                time.sleep(30 * (attempt + 1))
                 continue
             if e.code in (401, 403):
                 raise
@@ -152,38 +157,52 @@ def upstox_api(path):
     return None
 
 
-def update_fund(syms, isin, log=log):
-    """Upstox Company Fundamentals for each stock, refreshed once a week. Empty without UPSTOX_TOKEN."""
+PARTS = {"ratios": "key-ratios", "yearly": "income-statement?type=consolidated&time_period=yearly",
+         "quarterly": "income-statement?type=consolidated&time_period=quarterly", "holders": "share-holdings"}
+
+
+def update_fund(syms, isin, log=log, budget_min=25):
+    """Upstox Company Fundamentals, a part at a time and gently (Upstox limits how fast they can be read):
+    missing parts are fetched first, complete stocks are refreshed once a week. Stops after budget_min
+    minutes or if Upstox keeps saying "too many requests"; the rest is fetched on the next run."""
     have = load_json_gz(FUND, {})
     if not TOKEN:
         log("Fundamentals: no UPSTOX_TOKEN yet; technical analysis only")
         return have, "no token"
     week_ago = time.time() - 6 * 86400
-    todo = [s for s in syms if isin.get(s) and have.get(s, {}).get("at", 0) < week_ago]
-    log("Fundamentals: %d stocks to refresh" % len(todo))
-    market.PACE["gap"] = 0.35
-
-    def one(s):
-        i = isin[s]
-        base = "/v2/fundamentals/%s/" % i
-        return s, {"at": time.time(), "ratios": upstox_api(base + "key-ratios"),
-                   "yearly": upstox_api(base + "income-statement?type=consolidated&time_period=yearly"),
-                   "quarterly": upstox_api(base + "income-statement?type=consolidated&time_period=quarterly"),
-                   "holders": upstox_api(base + "share-holdings")}
-
-    status = "ok"
+    jobs = []
+    for s in syms:
+        if not isin.get(s):
+            continue
+        d = have.get(s, {})
+        stale = d.get("at", 0) < week_ago
+        for part in PARTS:
+            if d.get(part) is None or stale:
+                jobs.append((s, part))
+    jobs.sort(key=lambda j: (have.get(j[0], {}).get(j[1]) is not None, j[1] != "ratios"))
+    log("Fundamentals: %d parts to fetch" % len(jobs))
+    market.PACE["gap"] = 1.1
+    t0, got, status = time.time(), 0, "ok"
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-            for n, (s, doc) in enumerate(ex.map(one, todo), 1):
-                if doc["ratios"] or doc["yearly"]:
-                    have[s] = doc
-                if n % 100 == 0:
-                    log("  %d/%d fundamentals" % (n, len(todo)))
-                    save_json_gz(FUND, have)
+        for n, (s, part) in enumerate(jobs, 1):
+            if time.time() - t0 > budget_min * 60 or LIMITED["n"] >= 6:
+                status = "partly loaded (%d of %d parts this run; the rest next time)" % (got, len(jobs))
+                break
+            data = upstox_api("/v2/fundamentals/%s/%s" % (isin[s], PARTS[part]))
+            if data is not None:
+                d = have.setdefault(s, {})
+                d[part] = data
+                got += 1
+                if all(d.get(p) is not None for p in PARTS):
+                    d["at"] = time.time()
+            if n % 200 == 0:
+                log("  %d/%d parts, %d loaded" % (n, len(jobs), got))
+                save_json_gz(FUND, have)
     except urllib.error.HTTPError as e:
         status = "token refused (HTTP %d)" % e.code
         log("Fundamentals: " + status)
     save_json_gz(FUND, have)
+    log("Fundamentals: %d parts loaded, %s" % (got, status))
     return have, status
 
 
@@ -454,7 +473,8 @@ def run(a, news_get=None):
     run_day = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
     port = portfolio_update(picks, daily, today, run_day)
     doc = {"generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "as_of": today, "stocks": n_rows,
-           "passed_trend": n_cands, "fundamentals": fstatus if fstatus != "ok" else "Upstox Company Fundamentals",
+           "passed_trend": n_cands, "fundamentals": "Upstox Company Fundamentals" if fstatus == "ok" or fstatus.startswith("partly") else fstatus,
+           "fundamentals_status": fstatus,
            "with_fundamentals": sum(1 for p in picks if p["fund_score"] is not None), "picks": picks,
            "rules": {"hold": "1-3 months", "stop": "%g-%g%% below, from the daily ATR or the 50-day average" % (STOP_MIN, STOP_MAX),
                      "target": "%.1fx the risk" % TARGET_R, "review_after_sessions": HOLD_DAYS, "slots": SLOTS, "capital": CAPITAL}}
