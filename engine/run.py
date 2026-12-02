@@ -397,7 +397,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -426,6 +426,9 @@ def main(argv=None):
     if a.mode == "longtest":
         from . import longterm
         return longterm.test(a)
+    if a.mode == "siptest":
+        from . import siptest
+        return siptest.run(a)
     if a.mode == "livetest":
         from . import livetest
         return livetest.run(a)

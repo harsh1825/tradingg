@@ -54,7 +54,7 @@ def liquid(n, log=log):
 def year_text(sym, span):
     os.makedirs(YEAR, exist_ok=True)
     path = os.path.join(YEAR, sym + ".json.gz")
-    if os.path.exists(path) and time.time() - os.path.getmtime(path) < 20 * 3600:
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < 5 * 86400:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             return fh.read()
     text, err = market.fetch_upstox(sym, span, "5m")
