@@ -84,13 +84,13 @@ a{color:var(--blue);text-decoration:none}
 .inp{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;background:var(--card)}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.form label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 .btn.primary{background:#111827;color:#fff;border-color:#111827;font-weight:600;padding:12px}
-.nifty{font-size:13px;margin-top:2px}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
+.nifty{font-size:13px;margin-top:2px}@keyframes spin{to{transform:rotate(360deg)}}.info.spin{animation:spin .8s linear infinite}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
 svg text{fill:var(--muted);font-size:10px}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><div><div class="logo">Trading<b>g</b></div><div class="nifty" id="nifty"></div></div><div style="display:flex;gap:8px;align-items:center"><select id="day" class="daysel num" aria-label="Day"></select><button class="info" data-more aria-label="More">ⓘ</button></div></div>
+  <div class="brand"><div><div class="logo">Trading<b>g</b></div><div class="nifty" id="nifty"></div></div><div style="display:flex;gap:8px;align-items:center"><select id="day" class="daysel num" aria-label="Day"></select><button class="info" data-refresh aria-label="Refresh" title="Refresh">⟳</button><button class="info" data-more aria-label="More">ⓘ</button></div></div>
   <div class="chips" id="amounts"></div>
 </header>
 <main id="view"><div class="empty">Loading…</div></main>
@@ -172,7 +172,7 @@ function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab==
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function view(){store("tab",S.tab);nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
 function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record","live"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
@@ -788,9 +788,11 @@ function tradeThis(t){const L=t.side==="buy";
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices()}
+  else if(t.dataset.refresh!==undefined){t.classList.add("spin");store("tab",S.tab);store("scroll",String(window.scrollY));
+    try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update()}catch(err){}location.reload()}
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
   else if(t.dataset.goto==="token"){e.preventDefault();showSheet(tokenSheet())}
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
@@ -835,11 +837,14 @@ window.addEventListener("popstate",()=>{if($("#sheet").classList.contains("open"
 async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
 async function boot(){
+  {const t0=store("tab");if(t0&&({live:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
   [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
+  {const y=+(store("scroll")||0);if(y){window.scrollTo(0,y);store("scroll","0")}}
+  if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());if(S.tab==="invest")invPrices();
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   await tokenBoot();niftyNow().then(niftyBar);loadUniverse().then(()=>{if(S.tab==="wallet")simRefresh(true)});simSync().catch(()=>{});
 }

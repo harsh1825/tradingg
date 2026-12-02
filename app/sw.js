@@ -1,5 +1,5 @@
 // Network first, so each day's results show up; the last copy works offline.
-const CACHE = "tradingg-v8";
+const CACHE = "tradingg-v9";
 self.addEventListener("install", e => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
