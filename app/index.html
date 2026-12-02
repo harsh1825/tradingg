@@ -167,7 +167,7 @@ const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6
  ["wallet","Simulator",'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'],
  ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
  ["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>']];
-const MORE=[["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
+const MORE=[["token","Live prices (Upstox token)"],["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
@@ -505,7 +505,7 @@ function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="bu
      :`<tr><td>${t.status==="pending"||t.status==="open"?"Enter near":"Signal"}</td><td><b>₹${t.signal_price}</b> <span class="note">(not ${L_?"above":"below"} ₹${t.chase_limit})</span></td></tr>`}
    <tr><td>Stoploss</td><td class="neg">₹${t.stop}</td></tr><tr><td>Target</td><td class="pos">${t.target!=null?"₹"+t.target:"none: hold to 3:15"}</td></tr>
    <tr><td>Exit by</td><td>${esc(t.exit_by)}</td></tr>${t.entry!=null?`<tr><td>Dummy entry</td><td>₹${t.entry} at ${esc(t.entry_time||"")}</td></tr>`:""}
-   ${t.status==="open"?`<tr><td>Price now</td><td>₹${t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
+   ${t.status==="open"?`<tr><td>Price now</td><td>₹${LT.p[t.symbol]&&LT.on?LT.p[t.symbol]+' <span class="pos">●</span>':t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
    <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}
    ${can?`<button class="btn primary" style="width:100%;margin-top:10px" data-tt="${esc(t.id)}">Trade this in the simulator</button>`:""}</div>`}
 function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
@@ -584,14 +584,43 @@ async function candles1m(isin,date){                               // [{t,o,h,l,
 async function price(symbol,force){const u=UNI.bySym[symbol];if(!u)return null;const now=Date.now();
   if(!force&&MD.at[symbol]&&now-MD.at[symbol]<8000)return MD.c[symbol];
   try{const cs=await candles1m(u.isin);MD.c[symbol]=cs;MD.at[symbol]=now;return cs}catch(e){return MD.c[symbol]||null}}
-function lastPx(symbol){const cs=MD.c[symbol];return cs&&cs.length?cs[cs.length-1].c:null}
+const LT={p:{},t:{},cp:{},on:false,err:null,at:null};
+function upxTok(){return store("upx")||""}
+function lastPx(symbol){if(LT.p[symbol]&&Date.now()-LT.t[symbol]<20000)return LT.p[symbol];const cs=MD.c[symbol];return cs&&cs.length?cs[cs.length-1].c:null}
+async function ticks(symbols){const tok=upxTok();if(!tok)return false;await loadUniverse();
+  const keys=["NSE_INDEX|Nifty 50"].concat([...new Set(symbols)].filter(x=>UNI.bySym[x]).map(x=>"NSE_EQ|"+UNI.bySym[x].isin));
+  try{const r=await fetch("https://api.upstox.com/v3/market-quote/ltp?instrument_key="+keys.map(encodeURIComponent).join(","),{headers:{Accept:"application/json",Authorization:"Bearer "+tok},cache:"no-store"});
+    if(r.status===401||r.status===403){LT.on=false;LT.err="Upstox didn't accept the token";return false}if(!r.ok){LT.err="Upstox "+r.status;return false}
+    const d=(await r.json()).data||{},now=Date.now(),byIsin={};UNI.list.forEach(u=>byIsin[u.isin]=u.symbol);
+    for(const v of Object.values(d)){const k=v.instrument_token||"";if(k==="NSE_INDEX|Nifty 50"){if(v.last_price){MD.nifty={last:v.last_price,prev:v.cp,chg:v.cp?100*(v.last_price/v.cp-1):null,at:"live"}}continue}
+      const s_=byIsin[k.split("|").pop()];if(s_&&v.last_price){LT.p[s_]=v.last_price;LT.t[s_]=now;LT.cp[s_]=v.cp}}
+    LT.on=true;LT.err=null;LT.at=now;return true}catch(e){LT.err=String(e.message||e);return false}}
+// stops, targets and pending orders on every live price (the 1-minute replay still covers time the app was closed)
+function simTick(){const nowS=Math.floor(Date.now()/1000);let ch=false;const n=istNow(),m=n.getHours()*60+n.getMinutes();
+  for(const o of W.orders.filter(o=>o.status==="open")){const px=LT.p[o.symbol];if(!px||Date.now()-LT.t[o.symbol]>20000)continue;const L=o.side==="buy";
+    if(m>=15*60+15){o.status="cancelled";o.why="3:15 square-off";ch=true;continue}
+    if(o.type==="limit"&&(L?px<=o.limit:px>=o.limit)){openPos(o,L?Math.min(px,o.limit):Math.max(px,o.limit),nowS,"limit");ch=true}
+    else if(o.type==="stop"&&(L?px>=o.trigger:px<=o.trigger)){openPos(o,px,nowS,"stop order");ch=true}}
+  for(const p of [...W.pos]){const px=LT.p[p.symbol];if(!px||Date.now()-LT.t[p.symbol]>20000||nowS-p.entry_ts<3)continue;const L=p.side==="buy";
+    if(m>=15*60+15){closePos(p,px,nowS,"3:15 square-off");ch=true}
+    else if(p.sl&&(L?px<=p.sl:px>=p.sl)){closePos(p,px,nowS,"stop loss");ch=true}
+    else if(p.tgt&&(L?px>=p.tgt:px<=p.tgt)){closePos(p,p.tgt,nowS,"target");ch=true}}
+  if(ch){W.synced=W.synced||{};const mm=nowS-nowS%60;new Set([...W.pos,...W.closed.slice(-5)].map(p=>p.symbol)).forEach(s_=>{W.synced[s_]=Math.max(W.synced[s_]||0,mm-60)});simSave()}return ch}
+function tickSymbols(){const set=new Set();if(W.ticket&&W.ticket.symbol)set.add(W.ticket.symbol);W.pos.forEach(p=>set.add(p.symbol));W.orders.filter(o=>o.status==="open").forEach(o=>set.add(o.symbol));
+  if(S.tab==="live"&&L.doc)(L.doc.trades||[]).filter(t=>t.status==="open"||t.status==="waiting").forEach(t=>set.add(t.symbol));
+  if(S.tab==="invest"){(S.inv?S.inv.picks:[]).forEach(p=>set.add(p.symbol));(S.invport?S.invport.open:[]).forEach(p=>set.add(p.symbol))}return[...set]}
+setInterval(async()=>{if(!upxTok()||document.visibilityState!=="visible"||!marketHours())return;const ok=await ticks(tickSymbols());if(!ok)return;niftyBar();
+  const moved=simTick();if($("#sheet").classList.contains("open"))return;const a=document.activeElement,typing=a&&a.id&&(a.id.startsWith("t_")||a.id==="s_code");
+  if(S.tab==="wallet"&&!typing){const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}
+  else if(S.tab==="invest"){const y=window.scrollY;$("#view").innerHTML=investTab();window.scrollTo(0,y)}
+  else if(S.tab==="live"&&L.doc){liveRefresh()}},2000);
 async function niftyNow(){try{const k=encodeURIComponent("NSE_INDEX|Nifty 50"),to=todayIST(),fr=ymd(new Date(Date.now()-12*864e5));
   const [a,b]=await Promise.all([fetch(`${UPX}intraday/${k}/minutes/1`).then(r=>r.json()),fetch(`${UPX}${k}/days/1/${to}/${fr}`).then(r=>r.json())]);
   const cs=(a.data||{}).candles||[],ds=((b.data||{}).candles||[]).map(c=>[c[0].slice(0,10),c[4]]).filter(d=>d[0]<to).sort();
   const last=cs.length?cs[0][4]:(ds.length?ds[ds.length-1][1]:null),prev=ds.length?ds[ds.length-1][1]:null;
   MD.nifty={last,prev,chg:last&&prev?100*(last/prev-1):null,at:cs.length?cs[0][0].slice(11,16):null}}catch(e){}}
 function niftyBar(){const n=MD.nifty;const el=$("#nifty");if(!el)return;
-  el.innerHTML=n&&n.last?`<span>Nifty 50</span> <b class="num">${n.last.toLocaleString("en-IN",{maximumFractionDigits:2})}</b> <span class="num ${cls(n.chg)}">${n.chg>=0?"▲":"▼"} ${Math.abs(n.chg).toFixed(2)}%</span>${n.at?`<span class="note"> · ${esc(n.at)}</span>`:""}`:'<span class="note">Nifty 50 …</span>'}
+  el.innerHTML=n&&n.last?`<span>Nifty 50</span> <b class="num">${n.last.toLocaleString("en-IN",{maximumFractionDigits:2})}</b> <span class="num ${cls(n.chg)}">${n.chg>=0?"▲":"▼"} ${Math.abs(n.chg).toFixed(2)}%</span>${n.at==="live"?'<span class="note pos"> · live</span>':n.at?`<span class="note"> · ${esc(n.at)}</span>`:""}`:'<span class="note">Nifty 50 …</span>'}
 setInterval(async()=>{if(document.visibilityState==="visible"&&marketHours()){await niftyNow();niftyBar()}},30000);
 
 // ---------------------------------------------------------------- the simulator: your ₹1,00,000 dummy wallet
@@ -703,6 +732,15 @@ function passbook(){const ev=[];
   if(!ev.length)return"";ev.sort((a,b)=>b[0]-a[0]);
   return `<div class="card"><h3>Passbook</h3><table class="num">${ev.slice(0,25).map(([t,l,v])=>`<tr><td style="text-align:left">${esc(l)}<div class="note">${esc(fmtDay(dayOf(t)))} ${hhmm(t)}</div></td><td class="${v>=0?"pos":"neg"}" style="white-space:nowrap">${v>=0?"+":"−"}${inr(Math.abs(v))}</td></tr>`).join("")}</table>
    <div class="note" style="margin-top:6px">Money out of the wallet when a trade opens (your margin), back in when it closes (margin ± profit or loss, after Groww charges).</div></div>`}
+function tokenSheet(msg){const has=!!upxTok();
+  return `<div class="grab" data-close></div><h3>Live prices</h3>
+  <p>To see prices tick every 2 seconds (Nifty, the simulator, Live and Invest), paste the same Upstox <b>Analytics Token</b> you put in GitHub.</p>
+  <ol style="padding-left:18px"><li>account.upstox.com/developer/apps → <b>Analytics</b> tab → copy the token (or generate a new one).</li><li>Paste it below and tap <b>Save</b>.</li></ol>
+  <p class="note">It's stored only on this phone and is sent only to Upstox. It's read-only: it can't place orders or move money. It isn't included in the simulator backup code.</p>
+  <input id="tok_in" class="inp" type="password" autocomplete="off" placeholder="${has?"Saved (paste a new one to replace)":"Paste the token here"}">
+  <div class="row" style="margin-top:10px;gap:8px"><button class="btn primary" style="flex:1" data-tok="save">Save</button>${has?'<button class="btn" data-tok="remove">Remove</button>':""}</div>
+  ${msg?`<div class="tag ${/on\./.test(msg)?"ok":"warn"}" style="margin-top:10px">${esc(msg)}</div>`:has?`<div class="note" style="margin-top:10px">${LT.on?"● Live prices are on.":"Saved. Live prices start during market hours."}</div>`:""}
+  <button class="btn" style="width:100%;margin-top:12px" data-close>Close</button>`}
 function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos.reduce((a,p)=>a+unreal(p),0),eq=equity(),closedToday=W.closed.filter(p=>p.day===today);
   const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
   const opn=W.orders.filter(o=>o.status==="open");
@@ -713,7 +751,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
    ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}
    <tr><td><b>Total value</b></td><td><b class="${cls(eq-W.start)}">${inr(eq)}</b> <span class="note">(${sgn(eq-W.start)} since ${esc(fmtDay(W.created))})</span></td></tr>
    <tr><td>Today</td><td class="${cls(tnet)}">${sgn(tnet)}</td></tr></table>
-   <div class="note" style="margin-top:6px">Live prices from Upstox (1-minute candles, about a minute behind), refreshed every 10 seconds while this tab is open.</div></div>
+   <div class="note" style="margin-top:6px">${LT.on?`<b class="pos">● Live prices</b> from Upstox, every 2 seconds`:`Prices from 1-minute candles, about a minute behind. <a href="#" data-goto="token">Turn on live prices</a>`}${LT.err?` · <span class="neg">${esc(LT.err)}</span>`:""}</div></div>
   ${ticketHtml()}
   ${W.pos.length?`<h3 class="sec">Open positions</h3>${W.pos.map(p=>{const px=lastPx(p.symbol),u=unreal(p);return `<div class="card"><div class="row"><div>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry} · ${hhmm(p.entry_ts)}</span></div><div class="num ${cls(u)}" style="font-weight:800">${sgn(u)}</div></div>
     <div class="note" style="margin:4px 0 8px">now ₹${px??"…"}${p.sl?` · stop ₹${p.sl}`:""}${p.tgt?` · target ₹${p.tgt}`:""}</div>
@@ -745,16 +783,19 @@ function tradeThis(t){const L=t.side==="buy";
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices()}
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
+  else if(t.dataset.goto==="token"){e.preventDefault();showSheet(tokenSheet())}
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
+  else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Live prices are on.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
+    else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
   else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
   else if(t.dataset.tside){readTicket();W.ticket.side=t.dataset.tside;W.err=null;simSave();$("#view").innerHTML=simTab()}
   else if(t.dataset.ttype){readTicket();W.ticket.type=t.dataset.ttype;W.err=null;simSave();$("#view").innerHTML=simTab()}
   else if(t.dataset.tamt){const tk=readTicket();const px=lastPx(tk.symbol);const ref=(tk.type==="stop"&&+tk.trigger)||(tk.type==="limit"&&+tk.limit)||px;if(ref){tk.qty=String(Math.floor(+t.dataset.tamt*C.lev/ref))}simSave();$("#view").innerHTML=simTab()}
-  else if(t.dataset.tplace!==undefined){const tk=readTicket();await price(tk.symbol,true);W.err=simPlace(tk);if(!W.err&&W.pos.length)await simSync();simSave();const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}
+  else if(t.dataset.tplace!==undefined){const tk=readTicket();if(upxTok())await ticks([tk.symbol]);else await price(tk.symbol,true);W.err=simPlace(tk);if(!W.err&&W.pos.length)await simSync();simSave();const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}
   else if(t.dataset.sexit){await price(W.pos.find(p=>p.id===+t.dataset.sexit).symbol,true);simExit(+t.dataset.sexit);$("#view").innerHTML=simTab()}
   else if(t.dataset.scancel){simCancel(+t.dataset.scancel);$("#view").innerHTML=simTab()}
   else if(t.dataset.sbackup!==undefined){W.showCode="out";$("#view").innerHTML=simTab();const c=$("#s_code");try{await navigator.clipboard.writeText(c.value)}catch(err){}c.select()}
