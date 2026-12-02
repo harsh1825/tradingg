@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: "35 3 * * 1-5"    # 9:05 AM IST: live trade finder, morning half (until 12:10)
     - cron: "37 6 * * 1-5"    # 12:07 PM IST: afternoon half (until 3:20; waits for the morning half to finish)
+    - cron: "50 3 * * 1-5"    # 9:20 AM IST: backup in case GitHub skips the 9:05 start (waits if the first is running)
   workflow_dispatch:
     inputs:
       until:
