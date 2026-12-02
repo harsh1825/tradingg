@@ -20,7 +20,7 @@ from . import config, intraday as I, market
 
 UP = os.environ.get("UPSTOX_TOKEN", "").strip()
 POLL = 5            # seconds between price updates
-WRITE_EVERY = 20    # seconds between posts of live.json when nothing new happened
+WRITE_EVERY = 60    # seconds between posts of live.json when nothing new happened (the app reads prices itself)
 
 
 def available():
@@ -49,16 +49,92 @@ def batch(keys):
     return out
 
 
-def run(doc, syms, info, prev, prm, until, L):
+SIP = {"top": 2, "rv_min": 2.5, "k_atr": 0.35, "chase_r": 0.3}       # the version that passed the year test
+
+
+def sip_pick(doc, syms, bars5, sipstats, info, L):
+    """Stocks in Play: the top 2 by first-candle relative volume; a stop order above/below that candle."""
+    rows = []
+    for s in syms:
+        b = bars5.get(s) or []
+        st = sipstats.get(s)
+        if not b or not st or I.clock(b[0]["t"]).time() != datetime.time(9, 15) or b[0]["c"] < config.MIN_PRICE:
+            continue
+        b0 = b[0]
+        rv = b0["v"] / st["avg_first_vol"] if st["avg_first_vol"] else 0
+        if rv < SIP["rv_min"] or b0["c"] == b0["o"]:
+            continue
+        rows.append((rv, s, b0, st["atr"]))
+    rows.sort(key=lambda r: -r[0])
+    made = []
+    for rv, s, b0, atr in rows[:SIP["top"]]:
+        side = "buy" if b0["c"] > b0["o"] else "sell"
+        Lg = side == "buy"
+        trig = I.tick(b0["h"] + 0.05 if Lg else b0["l"] - 0.05)
+        risk = round(SIP["k_atr"] * atr, 2)
+        nfo = info.get(s, {})
+        t = {"id": "%s-sip-%d" % (s[:-3], b0["t"]), "n": len(doc["trades"]) + 1, "symbol": s, "name": nfo.get("name", s[:-3]),
+             "industry": nfo.get("industry", ""), "setup": "stocks_in_play", "tested": True,
+             "setup_name": "Stocks in Play: opening-range breakout (passed the year test)",
+             "why": "Its first 5 minutes traded %.1f× its usual volume (the most unusual in the Nifty 500 today). The first candle was %s, so %s %s its %s of ₹%s"
+                    % (rv, "green" if Lg else "red", "buy" if Lg else "short", "above" if Lg else "below", "high" if Lg else "low",
+                       b0["h"] if Lg else b0["l"]),
+             "side": side, "trigger": trig, "signal_price": trig, "risk": risk, "stop": I.tick(trig - risk if Lg else trig + risk),
+             "target": None, "chase_limit": I.tick(trig + SIP["chase_r"] * risk if Lg else trig - SIP["chase_r"] * risk),
+             "rv": round(rv, 1), "strength": round(rv, 2), "signal_t": b0["t"], "signal_time": "09:20", "exit_by": "15:15",
+             "alert_time": L.now_ist().strftime("%H:%M"), "alert_ts": int(time.time()), "volume_x": round(rv, 1),
+             "qty": {str(a): I.qty_for(trig, a) for a in config.AMOUNTS}, "status": "waiting"}
+        doc["trades"].append(t)
+        made.append(t)
+        L.log("STOCKS IN PLAY: %s %s trigger %.2f stop %.2f (RV %.1f)" % (side.upper(), s, trig, t["stop"], rv))
+    doc["sip"] = {"time": L.now_ist().strftime("%H:%M"), "picked": [t["symbol"] for t in made],
+                  "candidates": len(rows), "rules": SIP}
+    return made
+
+
+def sip_watch(t, lp, L):
+    """A waiting stop order: fills when the price crosses the trigger (orders live from 9:25), skipped if it
+    already ran more than 0.3R past it, cancelled if not triggered by 2:30. True if anything changed."""
+    now_t = L.now_ist().time()
+    if now_t < datetime.time(9, 25) or lp is None:
+        return False
+    Lg = t["side"] == "buy"
+    if now_t >= datetime.time(14, 30):
+        t.update(status="skipped", why_skipped="not triggered by 2:30 PM: order cancelled")
+        return True
+    if not t.get("armed"):                      # the order goes in at 9:25: skip if the price already ran away
+        if (lp > t["chase_limit"]) if Lg else (lp < t["chase_limit"]):
+            t.update(status="skipped", why_skipped="the price was already past the trigger by more than 0.3 of the risk at 9:25")
+            return True
+        t["armed"] = True
+    crossed = lp >= t["trigger"] if Lg else lp <= t["trigger"]
+    if not crossed:
+        return False
+    now = time.time()
+    flat = datetime.datetime.combine(I.clock(now).date(), I.FLAT, I.clock(now).tzinfo).timestamp()
+    t.update(status="open", entry=round(lp, 2), entry_ts=int(now), entry_time=I.clock(int(now)).strftime("%H:%M"),
+             deadline_ts=int(flat), stop=I.tick(lp - t["risk"] if Lg else lp + t["risk"]), now=round(lp, 2), R=0.0)
+    L.set_money(t, {"status": "open", "entry": lp, "now": lp})
+    L.log("FILLED stocks in play %s %s at %.2f" % (t["side"].upper(), t["symbol"], lp))
+    return True
+
+
+def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     """L is engine.live (scan helpers, writing live.json)."""
     by_isin = {market.ISIN[s]: s for s in syms}
     keys = ["NSE_EQ|" + market.ISIN[s] for s in syms]
     today = L.now_ist().date()
     L.log("Real-time mode: %d stocks, a price update every %ds" % (len(syms), POLL))
     bars5 = {}
-    for s, sess in zip(syms, map(L.fetch_intraday, syms)):          # today's completed 5-minute bars so far
-        cutoff = time.time() - I.STEP
-        bars5[s] = [b for b in (sess or {}).get(today, []) if b["t"] <= cutoff] if sess else []
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        for s, sess in zip(syms, ex.map(L.fetch_intraday, syms)):     # today's completed 5-minute bars so far
+            cutoff = time.time() - I.STEP
+            bars5[s] = [b for b in (sess or {}).get(today, []) if b["t"] <= cutoff] if sess else []
+    sip_done = any(t.get("setup") == "stocks_in_play" for t in doc["trades"])
+    if not sip_done and L.now_ist().time() >= datetime.time(9, 20) and sipstats:
+        sip_pick(doc, syms, bars5, sipstats, info, L)
+        sip_done = True
     mins = {s: {} for s in syms}
     last = {}
     done_windows = set()
@@ -101,6 +177,8 @@ def run(doc, syms, info, prev, prm, until, L):
         for t in trades:                                                # every price update
             if t["status"] == "open" and t["symbol"] in last:
                 changed |= manage(t, None, last[t["symbol"]], prm, L)
+            elif t["status"] == "waiting":
+                changed |= sip_watch(t, last.get(t["symbol"]), L)
         # a 5-minute window just ended: roll up and look for setups
         w = int(now) - int(now) % I.STEP - I.STEP
         have = sum(1 for s in syms if sum(1 for k in mins[s] if w <= k < w + I.STEP) == 5)
@@ -123,6 +201,9 @@ def run(doc, syms, info, prev, prm, until, L):
                     continue
                 bars5[s].append(b)
                 cands += L.candidates(doc, s, bars5[s], prev.get(s), prm)
+            if not sip_done and sipstats and I.clock(w).time() == datetime.time(9, 15):
+                sip_pick(doc, syms, bars5, sipstats, info, L)
+                sip_done = changed = True
             new = L.take(doc, cands, info, prm, live_price=last)
             changed |= bool(new)
             doc["last_check"] = L.now_ist().strftime("%H:%M:%S")
@@ -149,7 +230,7 @@ def manage(t, candle, lp, prm, L):
         lo = hi = lp
         px_t = now
     hit_stop = (lo <= t["stop"]) if Lg else (hi >= t["stop"])
-    hit_tgt = (hi >= t["target"]) if Lg else (lo <= t["target"])
+    hit_tgt = t.get("target") is not None and ((hi >= t["target"]) if Lg else (lo <= t["target"]))
     deadline = t["deadline_ts"]
     if hit_stop:
         x, why = t["stop"], "stop"

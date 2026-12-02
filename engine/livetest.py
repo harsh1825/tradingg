@@ -184,7 +184,7 @@ def run(a):
         get = lambda s: offline[s]  # noqa: E731
     else:
         market.universe(log)
-        syms = liquid(a.limit or config.LIVE_STOCKS)
+        syms = liquid(a.limit or 200)
         market.PACE["gap"] = 0.95
         get = lambda s: year_text(s, span)  # noqa: E731
     log("Year test: %d stocks, %s of 5-minute bars each, %d exit settings" % (len(syms), span, len(GRID)))

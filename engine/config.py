@@ -61,7 +61,7 @@ UNIVERSE_URLS = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500l
                  "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"]
 
 # live trades during the day (engine/live.py, engine/livetest.py)
-LIVE_STOCKS = 200           # the most traded Nifty 500 stocks, checked every 5 minutes
+LIVE_STOCKS = 500           # the whole Nifty 500 (those with enough history), live prices every 5 seconds
 
 # your plan (Live tab and the dummy record follow it)
 BUDGET = 20000              # money in your Groww wallet

@@ -235,6 +235,27 @@ def totals(trades):
 
 # ---------------------------------------------------------------- the loop
 
+def sip_stats(syms, cache, today):
+    """Per stock: the average volume of its first 5-minute candle over the last 14 sessions, and its 14-day
+    average daily range (for Stocks in Play)."""
+    from . import siptest
+    out = {}
+    for s in syms:
+        try:
+            sess = D.sessions_of(cache[s], s)[1]
+        except Exception:  # noqa: BLE001
+            continue
+        days = [d for d in sorted(sess) if d < today and len(sess[d]) >= 60][-15:]
+        if len(days) < 15:
+            continue
+        firsts = [sess[d][0]["v"] for d in days[-14:] if I.clock(sess[d][0]["t"]).time() == datetime.time(9, 15)]
+        if len(firsts) < 10:
+            continue
+        out[s] = {"avg_first_vol": sum(firsts) / len(firsts), "atr": siptest.daily_atr([sess[d] for d in days])}
+    log("Stocks in Play: stats for %d stocks" % len(out))
+    return out
+
+
 def run(a):
     today = now_ist().date()
     ok, why = entry.trading_day(today)
@@ -275,10 +296,13 @@ def run(a):
     rt_done = False
     if realtime.available():
         try:
-            rt_done = realtime.run(doc, syms, info, prev, prm, until, sys.modules[__name__])
+            rt_done = realtime.run(doc, syms, info, prev, prm, until, sys.modules[__name__], sip_stats(syms, cache, today))
         except Exception as e:  # noqa: BLE001 - fall back to the 5-minute mode
             log("Real-time mode stopped (%s): back to 5-minute mode" % e)
     doc["mode"] = "real-time" if rt_done else "every 5 minutes"
+    if not rt_done:
+        syms = syms[:200]                     # the free 5-minute data allows about 200 stocks every 5 minutes
+        doc["stocks"] = len(syms)
     while not rt_done:
         n = now_ist()
         if n >= until or n.time() >= datetime.time(15, 20):

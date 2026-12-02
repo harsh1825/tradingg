@@ -80,12 +80,17 @@ a{color:var(--blue);text-decoration:none}
 .note{font-size:12px;color:var(--muted)}
 .seg{display:flex;background:var(--card2);border-radius:10px;padding:3px;gap:3px}.seg button{flex:1;border:0;background:none;padding:7px;border-radius:8px;color:var(--muted);font-size:13px}
 .seg button.on{background:var(--card);color:var(--text);font-weight:600}
+.seg button.on.buy{background:#dcfce7;color:#166534}.seg button.on.sell{background:#fee2e2;color:#991b1b}
+.inp{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;background:var(--card)}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.form label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.btn.primary{background:#111827;color:#fff;border-color:#111827;font-weight:600;padding:12px}
+.nifty{font-size:13px;margin-top:2px}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
 svg text{fill:var(--muted);font-size:10px}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">Trading<b>g</b></div><select id="day" class="daysel num" aria-label="Day"></select></div>
+  <div class="brand"><div><div class="logo">Trading<b>g</b></div><div class="nifty" id="nifty"></div></div><div style="display:flex;gap:8px;align-items:center"><select id="day" class="daysel num" aria-label="Day"></select><button class="info" data-more aria-label="More">ⓘ</button></div></div>
   <div class="chips" id="amounts"></div>
 </header>
 <main id="view"><div class="empty">Loading…</div></main>
@@ -96,7 +101,7 @@ svg text{fill:var(--muted);font-size:10px}
 // ---------------------------------------------------------------- state
 const AMOUNTS=[10000,20000,30000,40000,50000];
 const C={lev:5,slip:0.02,brkFlat:20,brkPct:0.1,brkMin:5,stt:0.025,exch:0.00297,sebi:0.0001,ipft:0.0001,stamp:0.003,gst:18};
-const S={tab:"picks",pday:null,pidx:null,prec:null,pdocs:{},split:true,amount:+(store("amount")||10000),day:null,index:null,record:null,docs:{},filter:"all",sort:"time",simSig:null,simLev:5};
+const S={tab:"live",pday:null,pidx:null,prec:null,pdocs:{},split:true,amount:+(store("amount")||10000),day:null,index:null,record:null,docs:{},filter:"all",sort:"time",simSig:null,simLev:5};
 const $=s=>document.querySelector(s);
 const inr=(x,d=0)=>x==null||isNaN(x)?"–":"₹"+Number(x).toLocaleString("en-IN",{minimumFractionDigits:d,maximumFractionDigits:d});
 const sgn=(x,d=0)=>x==null?"–":(x>0?"+":x<0?"−":"")+inr(Math.abs(x),d);
@@ -158,14 +163,17 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#d1d5db"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
-const TABS=[["picks","Picks",'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'],["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>'],["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
-["record","Record",'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],["about","Rules",'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>']];
+const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],
+ ["wallet","Simulator",'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'],
+ ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
+ ["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>']];
+const MORE=[["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
-function syncDaySelect(){const sel=$("#day");sel.style.visibility=["news","about","live","invest"].includes(S.tab)?"hidden":"";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
+function view(){nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record","live"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
 // ---------------------------------------------------------------- morning picks
@@ -422,7 +430,7 @@ function testCurve(X,w=340,h=150){const L=[[X.rules,"#ea580c"],[X.nifty,"#2563eb
    <text x="2" y="${y(hi)+4}">${Math.round(hi/1000)}k</text><text x="2" y="${y(lo)}">${Math.round(lo/1000)}k</text><text x="34" y="${h-4}">${esc(X.from.slice(0,7))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(X.to.slice(0,7))}</text></svg>
    <div class="legend"><span><b style="background:#ea580c"></b>Invest rules</span><span><b style="background:#2563eb"></b>Nifty 50</span><span><b style="background:#9ca3af"></b>random stocks</span></div>`}
 function invCard(p,i){return `<div class="card pick" data-inv="${esc(p.symbol)}"><div class="row"><div><span class="tag ok">#${i+1}</span> <b style="font-size:17px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
-   <div style="text-align:right"><div class="num" style="font-weight:800">₹${p.close}</div><div class="note">score ${p.score}</div></div></div>
+   <div style="text-align:right">${lastPx(p.symbol)?`<div class="num" style="font-weight:800">₹${lastPx(p.symbol)}</div><div class="note num ${cls(lastPx(p.symbol)-p.close)}">${pct(100*(lastPx(p.symbol)/p.close-1),2)} vs list price ₹${p.close}</div>`:`<div class="num" style="font-weight:800">₹${p.close}</div>`}<div class="note">score ${p.score}</div></div></div>
    <table class="num" style="margin-top:8px"><tr><td>Buy up to</td><td><b>₹${p.plan.buy_up_to}</b></td></tr><tr><td>Stop loss</td><td class="neg">₹${p.plan.stop} (−${p.plan.stop_pct}%)</td></tr>
    <tr><td>Target</td><td class="pos">₹${p.plan.target} (+${p.plan.target_pct}%)</td></tr><tr><td>Hold</td><td>up to 3 months</td></tr>
    <tr><td>Shares for ₹5k / ₹10k / ₹20k</td><td>${p.qty["5000"]} / ${p.qty["10000"]} / ${p.qty["20000"]}</td></tr></table>
@@ -447,6 +455,9 @@ function invDetail(p){const f=p.fund||{},pc=x=>x==null?"–":(x>0?"+":"")+x+"%";
    <div class="note" style="margin-top:6px">Delivery: no leverage, no 3:15 exit. Groww charges on delivery are about 0.1% STT each way + ₹20 a sell.</div></div>
   ${p.news&&p.news.length?`<div class="card"><h3>News</h3>${p.news.map(n=>newsRow(n,false)).join("")}</div>`:""}
   <button class="btn" style="width:100%;margin-top:4px" data-close>Close</button>`}
+async function invPrices(){await loadUniverse();const d=S.inv,P_=S.invport;const syms=[...new Set([...(d?d.picks.map(p=>p.symbol):[]),...(P_?P_.open.map(p=>p.symbol):[])])];
+  for(const s_ of syms)await price(s_);if(S.tab==="invest"&&!$("#sheet").classList.contains("open")){const y=window.scrollY;$("#view").innerHTML=investTab();window.scrollTo(0,y)}}
+setInterval(()=>{if(S.tab==="invest"&&document.visibilityState==="visible"&&marketHours())invPrices()},60000);
 function investTab(){const d=S.inv,X=S.invtest,P_=S.invport;
   if(!d)return '<div class="empty">The Invest list appears after this evening\'s run (about 4 PM).</div>'+invTest(X);
   return `<div class="card"><h3>Invest · hold 1 to 3 months</h3><div>The ${d.picks.length} strongest Nifty 500 stocks right now on trend, strength against the market${d.fundamentals==="Upstox Company Fundamentals"?", fundamentals":""} and news.</div>
@@ -455,7 +466,7 @@ function investTab(){const d=S.inv,X=S.invtest,P_=S.invport;
 function invPort(P_){if(!P_)return"";const o=P_.open||[],c=P_.closed||[];
   return `<div class="card"><h3>Dummy portfolio · ${inr(P_.capital)} in ${o.length+(5-o.length)} slots</h3><div class="big num ${cls(P_.value-P_.capital)}">${inr(P_.value)}</div>
    <div class="note">${P_.return_pct>0?"+":""}${P_.return_pct}% since ${esc(fmtDay(P_.since))} · new picks fill empty slots at the next open</div>
-   ${o.length?`<table class="num" style="margin-top:8px"><tr><th style="text-align:left">Holding</th><th>Bought</th><th>Now</th><th>P&L</th></tr>${o.map(x=>`<tr><td style="text-align:left">${esc(sym(x.symbol))}</td><td>${x.pending?"next open":"₹"+x.entry}</td><td>${x.pending?"–":"₹"+(x.now??x.entry)}</td><td class="${cls(x.pnl)}">${x.pending?"–":sgn(x.pnl)}</td></tr>`).join("")}</table>`:""}
+   ${o.length?`<table class="num" style="margin-top:8px"><tr><th style="text-align:left">Holding</th><th>Bought</th><th>Now</th><th>P&L</th></tr>${o.map(x=>{const nw=lastPx(x.symbol)??x.now??x.entry,pl=x.pending?null:x.qty*(nw-x.entry);return `<tr><td style="text-align:left">${esc(sym(x.symbol))}</td><td>${x.pending?"next open":"₹"+x.entry}</td><td>${x.pending?"–":"₹"+nw}</td><td class="${cls(pl)}">${x.pending?"–":sgn(pl)}</td></tr>`}).join("")}</table>`:""}
    ${c.length?`<div class="note" style="margin-top:6px">Closed: ${c.length} (${c.filter(x=>x.net>0).length} in profit), ${sgn(c.reduce((a,x)=>a+x.net,0))} after charges</div>`:""}</div>`}
 function invTest(X){if(!X)return '<div class="card"><h3>5-year test</h3><div class="note">Running on GitHub; the result appears here when it finishes.</div></div>';
   const R=X.rules,N=X.nifty,Rd=X.random,row=v=>v?`<tr><td style="text-align:left">${esc(v.label)}</td><td class="${cls(v.cagr)}">${v.cagr}%</td><td>${v.total_pct}%</td><td>−${v.max_drawdown_pct}%</td></tr>`:"";
@@ -481,20 +492,26 @@ function marketHours(){const n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.get
 setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},15000);
 document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&S.tab==="live"){await pollLive();liveRefresh()}});
 function liveRefresh(){const v=$("#view"),y=window.scrollY;v.innerHTML=liveTab();window.scrollTo(0,y)}
-const LSTAT={pending:["waiting for the next 5-min bar","tag"],open:["OPEN","tag ok"],closed:["",""],skipped:["skipped","tag"]};
-function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="buy",q=(t.qty||{})[a];
-  const res=t.status==="closed"?`<span class="tag ${m&&m.net>0?"ok":"warn"}">${m&&m.net>0?"RIGHT":"WRONG"} · ${esc(t.reason)}</span>`:`<span class="${LSTAT[t.status][1]}">${LSTAT[t.status][0]}</span>`;
-  return `<div class="card pick" data-live="${esc(t.id)}"><div class="row"><div>${side(t.side)} <b style="font-size:17px">${esc(sym(t.symbol))}</b> <span class="note">alert ${esc(t.alert_time)}</span></div>
+const LSTAT={pending:["waiting for the next 5-min bar","tag"],waiting:["stop order waiting","tag ok"],open:["OPEN","tag ok"],closed:["",""],skipped:["skipped","tag"]};
+let LIVE_FRESH=t=>true;
+function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="buy",q=(t.qty||{})[a],sip=t.setup==="stocks_in_play";
+  const st=LSTAT[t.status]||["",""];
+  const res=t.status==="closed"?`<span class="tag ${m&&m.net>0?"ok":"warn"}">${m&&m.net>0?"RIGHT":"WRONG"} · ${esc(t.reason)}</span>`:`<span class="${st[1]}">${st[0]}</span>`;
+  const can=t.status==="waiting"||((t.status==="open"||t.status==="pending")&&LIVE_FRESH(t));
+  return `<div class="card pick" data-live="${esc(t.id)}" ${sip?'style="border-left:4px solid var(--green)"':""}><div class="row"><div>${side(t.side)} <b style="font-size:17px">${esc(sym(t.symbol))}</b> <span class="note">alert ${esc(t.alert_time)}</span></div>
    <div style="text-align:right">${m?`<div class="num ${cls(m.net)}" style="font-weight:800">${sgn(m.net)}</div>`:""}${res}</div></div>
-   <div class="note" style="margin:4px 0 8px">${esc(t.setup_name)}</div>
-   <table class="num"><tr><td>${t.status==="pending"||t.status==="open"?"Enter near":"Signal"}</td><td><b>₹${t.signal_price}</b> <span class="note">(not ${L_?"above":"below"} ₹${t.chase_limit})</span></td></tr>
-   <tr><td>Stoploss</td><td class="neg">₹${t.stop}</td></tr><tr><td>Target</td><td class="pos">₹${t.target}</td></tr>
+   <div class="note" style="margin:4px 0 8px">${sip?'<span class="tag ok">tested</span> ':'<span class="tag">unproven</span> '}${esc(t.setup_name)}</div>
+   <table class="num">${sip?`<tr><td>Stop order trigger</td><td><b>₹${t.trigger}</b> <span class="note">(${L_?"buy above":"short below"})</span></td></tr>`
+     :`<tr><td>${t.status==="pending"||t.status==="open"?"Enter near":"Signal"}</td><td><b>₹${t.signal_price}</b> <span class="note">(not ${L_?"above":"below"} ₹${t.chase_limit})</span></td></tr>`}
+   <tr><td>Stoploss</td><td class="neg">₹${t.stop}</td></tr><tr><td>Target</td><td class="pos">${t.target!=null?"₹"+t.target:"none: hold to 3:15"}</td></tr>
    <tr><td>Exit by</td><td>${esc(t.exit_by)}</td></tr>${t.entry!=null?`<tr><td>Dummy entry</td><td>₹${t.entry} at ${esc(t.entry_time||"")}</td></tr>`:""}
    ${t.status==="open"?`<tr><td>Price now</td><td>₹${t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
-   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}</div>`}
+   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}
+   ${can?`<button class="btn primary" style="width:100%;margin-top:10px" data-tt="${esc(t.id)}">Trade this in the simulator</button>`:""}</div>`}
 function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
   return `<div class="grab" data-close></div><div>${side(t.side)} <b style="font-size:20px">${esc(sym(t.symbol))}</b><div class="note">${esc(t.name)}${t.industry?" · "+esc(t.industry):""}</div></div>
   <div class="card" style="margin-top:12px"><h3>Why</h3><div>${esc(t.why)}.</div><div class="note" style="margin-top:6px">${esc(t.setup_name)} · signal bar ended ${esc(t.signal_time)} · volume ${t.volume_x}× normal</div></div>
+  <button class="btn primary" style="width:100%;margin:12px 0 4px" data-tt="${esc(t.id)}">Trade this in the simulator</button>
   <div class="card"><h3>On Groww, right away</h3><ol style="padding-left:18px;margin:0">
    <li>${esc(sym(t.symbol))} → <b>${L_?"Buy":"Sell"}</b> → <b>Intraday</b> → <b>Limit</b> at <b>₹${t.chase_limit}</b> (fills at the market price up to that), qty <b>${q??"–"}</b> for ${inr(S.amount)}.</li>
    <li>If the price is already ${L_?"above":"below"} ₹${t.chase_limit}, <b>skip it</b>.</li>
@@ -526,15 +543,18 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   const head=!d?`<div class="card"><h3>Live trades</h3><div class="note">Nothing yet. On market days the finder starts at 9:20 AM and checks the 200 most traded Nifty 500 stocks every 5 minutes until 2:30 PM.${L.err?" ("+esc(L.err)+")":""}</div></div>`:
    `<div class="card"><div class="row"><h3 style="margin:0">Live trades · ${esc(fmtDay(d.date))}</h3><span class="tag ${isToday&&d.status==="running"?"ok":""}">${isToday?esc(d.status):"last market day"}</span></div>
     <div class="note" style="margin-top:4px">${d.mode==="real-time"?`<b>Real-time:</b> ${d.stocks} stocks, live prices every ${d.poll_seconds||5} seconds, setups checked the moment each 5-minute candle closes`:`${d.stocks} stocks every 5 minutes`}${d.last_check?` · last check ${esc(d.last_check)}`:""}${isToday&&d.next_check&&d.next_check!=="live"?` · next ${esc(d.next_check)}`:""}${d.updated_at?` · updated ${esc(d.updated_at)}`:""} · this page refreshes itself every 15 seconds while open</div></div>`;
-  const warn=d&&!d.proven?`<div class="card" style="border-left:4px solid var(--amber)"><b>Dummy mode.</b> <span class="note">These live setups have not yet passed the 1-year test after charges. Watch, don't trade.</span></div>`:
+  const warn=d&&!d.proven?`<div class="card" style="border-left:4px solid var(--amber)"><b>Practice only.</b> <span class="note">Stocks in Play passed the year test, only just. The other setups lost money in it. Try them in the Simulator tab first.</span></div>`:
     d&&d.proven&&d.test?`<div class="card" style="border-left:4px solid var(--green)"><b>Passed the 1-year test</b> <span class="note">(${sgn(d.test.net)} on ₹10k a trade, ${d.test.trades} trades, ${d.test.win_rate}% won, PF ${d.test.profit_factor}). Past results, not a promise.</span></div>`:"";
   if(!d)return head+liveTest()+livePast();
   const pl=d.settings||{},fm=d.fresh_min||10,nowTs=Date.now()/1000,fresh=t=>(t.status==="pending"||t.status==="open")&&t.alert_ts&&nowTs-t.alert_ts<=fm*60&&!(t.status==="open"&&(t.side==="buy"?t.now>t.chase_limit:t.now<t.chase_limit));
   const plan=`<div class="card"><h3>How to use it</h3><div>New trades can appear <b>any time from 9:30 AM to 2:30 PM</b>, up to ${pl.new_per_check??2} every 5 minutes, so whenever you open the app there may be something to take.</div>
    <div class="note" style="margin-top:6px">Your rules for real money: ${inr((d.plan||{}).per_trade||10000)} a trade, at most ${d.my_max_open??2} open at once on Groww, and stop for the day if you're down ${inr(pl.daily_stop??600)}. Only take trades under <b>Enter now</b>: older ones have already moved.</div></div>`;
-  const T=(d.totals||{})[a]||{},tr=d.trades||[],now_=tr.filter(fresh),act=tr.filter(t=>(t.status==="pending"||t.status==="open")&&!fresh(t)),done=tr.filter(t=>t.status==="closed"),skip=tr.filter(t=>t.status==="skipped");
-  return head+warn+dayCard(d,T,tr,a)+plan+`
-   <h3 class="sec">Enter now</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh right now. The next check is at ${esc(d.next_check||"the next 5 minutes")}; this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
+  LIVE_FRESH=fresh;
+  const T=(d.totals||{})[a]||{},tr=d.trades||[],sipT=tr.filter(t=>t.setup==="stocks_in_play"),now_=tr.filter(t=>t.setup!=="stocks_in_play"&&fresh(t)),act=tr.filter(t=>t.setup!=="stocks_in_play"&&(t.status==="pending"||t.status==="open")&&!fresh(t)),done=tr.filter(t=>t.setup!=="stocks_in_play"&&t.status==="closed"),skip=tr.filter(t=>t.status==="skipped");
+  const sipHead=`<h3 class="sec">Stocks in Play · tested</h3>${sipT.length?sipT.map(liveCard).join(""):`<div class="card note">${isToday&&istNow().getHours()*60+istNow().getMinutes()<9*60+21?"At about 9:21 AM the 2 most unusually active Nifty 500 stocks appear here, with a stop-order price to place on Groww (or in the simulator) before 9:25.":"No stock was unusual enough today (first 5 minutes at least 2.5× normal volume)."}</div>`}
+   <div class="note" style="margin:-4px 4px 10px">Place the stop order once in the morning; no target, out at 3:15. Passed the year test (+₹14,394 at ₹10k a trade), with a worst losing stretch of −₹19,730.</div>`;
+  return head+warn+sipHead+dayCard(d,T,tr,a)+plan+`
+   <h3 class="sec">Enter now · unproven setups</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh right now. The next check is at ${esc(d.next_check||"the next 5 minutes")}; this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
@@ -548,11 +568,183 @@ function livePast(){const I_=S.lidx;if(!I_||!I_.days.length)return"";const a=Str
   return `<div class="card"><h3>Past live days (${inr(S.amount)} a trade)</h3><table class="num"><tr><th>Day</th><th>Trades</th><th>Right</th><th>Net</th></tr>
    ${I_.days.slice().reverse().map(x=>{const t=(x.totals||{})[a]||{};return `<tr><td>${esc(fmtDay(x.date))}</td><td>${t.closed??"–"}</td><td>${t.right??"–"}</td><td class="${cls(t.net)}">${sgn(t.net)}</td></tr>`}).join("")}</table></div>`}
 
+// ---------------------------------------------------------------- market data straight from Upstox (public, no login)
+const UNI={list:[],bySym:{},loaded:false};
+async function loadUniverse(){if(UNI.loaded)return;try{const r=await fetch("data/universe.csv?v="+Date.now(),{cache:"no-store"});const t=await r.text();
+  const rows=t.trim().split(/\r?\n/).slice(1).map(l=>{const c=l.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(x=>x.replace(/,$/,"").replace(/^"|"$/g,"").replace(/""/g,'"'));return{name:c[0],industry:c[1],symbol:c[2]+".NS",isin:c[4]}});
+  UNI.list=rows.filter(r=>r.isin);UNI.list.forEach(r=>UNI.bySym[r.symbol]=r);UNI.loaded=true}catch(e){}}
+const MD={c:{},at:{},nifty:null};
+const UPX="https://api.upstox.com/v3/historical-candle/";
+function ikey(isin){return encodeURIComponent("NSE_EQ|"+isin)}
+function ymd(d){return d.toISOString().slice(0,10)}
+async function candles1m(isin,date){                               // [{t,o,h,l,c,v}] oldest first, completed minutes
+  const today=todayIST(),url=date&&date!==today?`${UPX}${ikey(isin)}/minutes/1/${date}/${date}`:`${UPX}intraday/${ikey(isin)}/minutes/1`;
+  const r=await fetch(url,{headers:{Accept:"application/json"},cache:"no-store"});if(!r.ok)throw new Error("Upstox "+r.status);
+  const j=await r.json();return((j.data||{}).candles||[]).map(c=>({t:Date.parse(c[0])/1000,o:c[1],h:c[2],l:c[3],c:c[4],v:c[5]})).sort((a,b)=>a.t-b.t)}
+async function price(symbol,force){const u=UNI.bySym[symbol];if(!u)return null;const now=Date.now();
+  if(!force&&MD.at[symbol]&&now-MD.at[symbol]<8000)return MD.c[symbol];
+  try{const cs=await candles1m(u.isin);MD.c[symbol]=cs;MD.at[symbol]=now;return cs}catch(e){return MD.c[symbol]||null}}
+function lastPx(symbol){const cs=MD.c[symbol];return cs&&cs.length?cs[cs.length-1].c:null}
+async function niftyNow(){try{const k=encodeURIComponent("NSE_INDEX|Nifty 50"),to=todayIST(),fr=ymd(new Date(Date.now()-12*864e5));
+  const [a,b]=await Promise.all([fetch(`${UPX}intraday/${k}/minutes/1`).then(r=>r.json()),fetch(`${UPX}${k}/days/1/${to}/${fr}`).then(r=>r.json())]);
+  const cs=(a.data||{}).candles||[],ds=((b.data||{}).candles||[]).map(c=>[c[0].slice(0,10),c[4]]).filter(d=>d[0]<to).sort();
+  const last=cs.length?cs[0][4]:(ds.length?ds[ds.length-1][1]:null),prev=ds.length?ds[ds.length-1][1]:null;
+  MD.nifty={last,prev,chg:last&&prev?100*(last/prev-1):null,at:cs.length?cs[0][0].slice(11,16):null}}catch(e){}}
+function niftyBar(){const n=MD.nifty;const el=$("#nifty");if(!el)return;
+  el.innerHTML=n&&n.last?`<span>Nifty 50</span> <b class="num">${n.last.toLocaleString("en-IN",{maximumFractionDigits:2})}</b> <span class="num ${cls(n.chg)}">${n.chg>=0?"▲":"▼"} ${Math.abs(n.chg).toFixed(2)}%</span>${n.at?`<span class="note"> · ${esc(n.at)}</span>`:""}`:'<span class="note">Nifty 50 …</span>'}
+setInterval(async()=>{if(document.visibilityState==="visible"&&marketHours()){await niftyNow();niftyBar()}},30000);
+
+// ---------------------------------------------------------------- the simulator: your ₹1,00,000 dummy wallet
+const SIM_START=100000,SQ_OFF="15:15",SIM_KEY="tg_sim_v1";
+function simLoad(){try{const x=JSON.parse(localStorage.getItem(SIM_KEY));if(x&&x.start)return x}catch(e){}
+  return{start:SIM_START,created:todayIST(),orders:[],pos:[],closed:[],seq:1,ticket:null}}
+let W=simLoad();
+function simSave(){try{localStorage.setItem(SIM_KEY,JSON.stringify(W))}catch(e){}}
+function hhmm(ts){return new Date((ts+19800)*1000).toISOString().slice(11,16)}
+function dayOf(ts){return new Date((ts+19800)*1000).toISOString().slice(0,10)}
+function sqTs(date){return Date.parse(date+"T"+SQ_OFF+":00+05:30")/1000}
+function realized(){return W.closed.reduce((a,p)=>a+p.net,0)}
+function unreal(p){const px=lastPx(p.symbol)??p.entry;const L=p.side==="buy";const xf=L?px*(1-C.slip/100):px*(1+C.slip/100);
+  const buy=L?p.qty*p.entry:p.qty*xf,sell=L?p.qty*xf:p.qty*p.entry;return sell-buy-charges(buy,sell).total}
+function marginUsed(){return W.pos.reduce((a,p)=>a+p.qty*p.entry/C.lev,0)+W.orders.filter(o=>o.status==="open").reduce((a,o)=>a+o.qty*(o.trigger||o.limit||o.ref)/C.lev,0)}
+function balance(){return W.start+realized()}
+function equity(){return balance()+W.pos.reduce((a,p)=>a+unreal(p),0)}
+function available(){return balance()-marginUsed()}
+function fillPx(side,px){return side==="buy"?px*(1+C.slip/100):px*(1-C.slip/100)}
+function openPos(o,px,ts,how){const ef=fillPx(o.side,px);
+  W.pos.push({id:W.seq++,symbol:o.symbol,side:o.side,qty:o.qty,entry:+ef.toFixed(2),entry_ts:ts,sl:o.sl||null,tgt:o.tgt||null,from:o.from||null,how});o.status="filled";o.fill=+ef.toFixed(2);o.fill_ts=ts}
+function closePos(p,px,ts,why){const L=p.side==="buy",xf=fillPx(L?"sell":"buy",px);
+  const buy=L?p.qty*p.entry:p.qty*xf,sell=L?p.qty*xf:p.qty*p.entry,ch=charges(buy,sell);
+  W.pos=W.pos.filter(x=>x!==p);W.closed.push(Object.assign({},p,{exit:+xf.toFixed(2),exit_ts:ts,why,gross:+(sell-buy).toFixed(2),charges:+ch.total.toFixed(2),net:+(sell-buy-ch.total).toFixed(2),day:dayOf(p.entry_ts)}))}
+// replay every missed 1-minute candle in time order: pending orders, stops, targets and the 3:15 square-off
+function replay(symbol,cs){const nowS=Date.now()/1000;
+  for(const c of cs){const end=c.t+60;
+    for(const o of W.orders.filter(o=>o.symbol===symbol&&o.status==="open")){
+      if(c.t<o.placed_ts-o.placed_ts%60+60)continue;                       // only minutes after the order went in
+      if(end>sqTs(dayOf(c.t))){o.status="cancelled";o.why="3:15 square-off";continue}
+      const L=o.side==="buy";
+      if(o.type==="limit"&&(L?c.l<=o.limit:c.h>=o.limit))openPos(o,L?Math.min(o.limit,c.o):Math.max(o.limit,c.o),c.t,"limit");
+      else if(o.type==="stop"&&(L?c.h>=o.trigger:c.l<=o.trigger))openPos(o,L?Math.max(o.trigger,c.o):Math.min(o.trigger,c.o),c.t,"stop order");}
+    for(const p of W.pos.filter(p=>p.symbol===symbol)){
+      if(c.t<p.entry_ts-p.entry_ts%60+60)continue;
+      const L=p.side==="buy",sq=sqTs(dayOf(p.entry_ts));
+      if(c.t>=sq){closePos(p,c.o,c.t,"3:15 square-off");continue}
+      if(p.sl&&(L?c.l<=p.sl:c.h>=p.sl)){closePos(p,L?Math.min(p.sl,c.o):Math.max(p.sl,c.o),c.t,"stop loss");continue}
+      if(p.tgt&&(L?c.h>=p.tgt:c.l<=p.tgt)){closePos(p,L?Math.max(p.tgt,c.o):Math.min(p.tgt,c.o),c.t,"target");continue}
+      if(end>=sq&&nowS>=sq){closePos(p,c.c,end,"3:15 square-off")}}}
+  W.synced=W.synced||{};if(cs.length)W.synced[symbol]=cs[cs.length-1].t}
+async function simSync(){await loadUniverse();const syms=[...new Set([...W.pos.map(p=>p.symbol),...W.orders.filter(o=>o.status==="open").map(o=>o.symbol)])];
+  for(const s of syms){const u=UNI.bySym[s];if(!u)continue;
+    const days=[...new Set([...W.pos.filter(p=>p.symbol===s).map(p=>dayOf(p.entry_ts)),...W.orders.filter(o=>o.symbol===s&&o.status==="open").map(o=>dayOf(o.placed_ts))])];
+    for(const d of days.sort()){let cs;try{cs=d===todayIST()?await price(s,true):await candles1m(u.isin,d)}catch(e){continue}
+      if(!cs)continue;const from=(W.synced||{})[s]||0;replay(s,cs.filter(c=>c.t>from||d!==todayIST()))}}
+  // anything from an earlier day still open (no candles came back): close at the last price we know
+  for(const p of [...W.pos])if(dayOf(p.entry_ts)<todayIST()){closePos(p,lastPx(p.symbol)??p.entry,sqTs(dayOf(p.entry_ts)),"3:15 square-off")}
+  for(const o of W.orders)if(o.status==="open"&&dayOf(o.placed_ts)<todayIST()){o.status="cancelled";o.why="3:15 square-off"}
+  simSave()}
+function simPlace(t){const px=lastPx(t.symbol);if(!px)return"No live price yet for "+sym(t.symbol);
+  const q=Math.floor(+t.qty);if(!(q>0))return"Enter a quantity";
+  const nowS=Math.floor(Date.now()/1000),n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.getDay();
+  if(!(d>0&&d<6&&m>=9*60+15&&m<15*60+15))return"Intraday orders only between 9:15 AM and 3:15 PM on market days";
+  const ref=t.type==="limit"?+t.limit:t.type==="stop"?+t.trigger:px;if(!(ref>0))return"Enter the "+(t.type==="limit"?"limit price":"trigger price");
+  if(q*ref/C.lev>available()+1e-6)return`Not enough money: needs ${inr(q*ref/C.lev)} margin, you have ${inr(available())} free`;
+  const L=t.side==="buy";
+  if(t.sl&&(L?+t.sl>=ref:+t.sl<=ref))return"The stop loss must be "+(L?"below":"above")+" the entry";
+  if(t.tgt&&(L?+t.tgt<=ref:+t.tgt>=ref))return"The target must be "+(L?"above":"below")+" the entry";
+  if(t.type==="stop"&&(L?+t.trigger<=px:+t.trigger>=px))return`A stop ${L?"buy":"sell"} trigger must be ${L?"above":"below"} the price now (₹${px})`;
+  const o={id:W.seq++,symbol:t.symbol,side:t.side,qty:q,type:t.type,limit:t.type==="limit"?+t.limit:null,trigger:t.type==="stop"?+t.trigger:null,ref:px,
+    sl:t.sl?+t.sl:null,tgt:t.tgt?+t.tgt:null,placed_ts:nowS,status:"open",from:t.from||null};
+  W.orders.push(o);if(t.type==="market")openPos(o,px,nowS,"market");
+  else if(t.type==="limit"&&(L?px<=o.limit:px>=o.limit))openPos(o,L?Math.min(px,o.limit):Math.max(px,o.limit),nowS,"limit");
+  W.ticket=null;simSave();return null}
+function simExit(id){const p=W.pos.find(x=>x.id===id);const px=lastPx(p.symbol);if(p&&px){closePos(p,px,Math.floor(Date.now()/1000),"you exited");simSave()}}
+function simCancel(id){const o=W.orders.find(x=>x.id===id);if(o&&o.status==="open"){o.status="cancelled";o.why="you cancelled";simSave()}}
+function dayStats(){const by={};W.closed.forEach(p=>{by[p.day]=(by[p.day]||0)+p.net});return by}
+function simCurve(w=340,h=120){const by=dayStats(),days=Object.keys(by).sort();if(!days.length)return"";let v=W.start;const pts=[[W.created,v]].concat(days.map(d=>[d,v+=by[d]]));
+  const vals=pts.map(p=>p[1]).concat([W.start]),lo=Math.min(...vals),hi=Math.max(...vals),x=i=>8+i*(w-16)/Math.max(1,pts.length-1),y=v=>h-16-(v-lo)/((hi-lo)||1)*(h-26);
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="8" x2="${w-8}" y1="${y(W.start)}" y2="${y(W.start)}" stroke="#e4e7eb" stroke-dasharray="4 4"/>
+   <polyline points="${pts.map((p,i)=>x(i)+","+y(p[1])).join(" ")}" fill="none" stroke="${pts[pts.length-1][1]>=W.start?"#16a34a":"#dc2626"}" stroke-width="2"/>
+   <text x="8" y="${h-2}">${esc(fmtDay(pts[0][0]))}</text><text x="${w-8}" y="${h-2}" text-anchor="end">${esc(fmtDay(pts[pts.length-1][0]))}</text></svg>`}
+function checklist(){const by=dayStats(),days=Object.keys(by),worst=days.length?Math.min(...days.map(d=>by[d])):0,net=realized(),eq=equity();
+  const items=[[days.length>=20,`At least 20 market days of trading (${days.length} so far)`],[eq>W.start,`Wallet above ₹1,00,000 (now ${inr(eq)})`],
+    [net>0,`Profit after all Groww charges (${sgn(net)})`],[days.length>0&&worst>-5000,`No day worse than −₹5,000 (worst ${sgn(worst)})`],
+    [days.length>=5&&days.filter(d=>by[d]>0).length/days.length>=0.5,`Green on at least half the days (${days.filter(d=>by[d]>0).length} of ${days.length})`]];
+  const ok=items.every(i=>i[0]);
+  return `<div class="card" style="border-left:4px solid ${ok?"var(--green)":"var(--amber)"}"><h3>Ready for real money?</h3>
+   ${items.map(([v,l])=>`<div style="padding:3px 0">${v?'<b class="pos">✓</b>':'<b class="neg">✗</b>'} ${esc(l)}</div>`).join("")}
+   <div class="note" style="margin-top:6px">${ok?"Every box is ticked. If you start with real money, start small: the market can behave differently from the past.":"Keep practising here until every box is ticked."}</div></div>`}
+function ticketHtml(){const t=W.ticket||{symbol:"",side:"buy",type:"market",qty:"",amount:10000};const u=UNI.bySym[t.symbol];const px=u?lastPx(t.symbol):null;
+  const q=t.qty||(px?Math.floor((t.amount||10000)*C.lev/(t.type==="stop"&&t.trigger?+t.trigger:px)):"");
+  return `<div class="card" id="ticket"><h3>New order</h3>
+   <input id="t_sym" class="inp" list="t_list" placeholder="Search a Nifty 500 stock (e.g. RELIANCE)" value="${esc(u?sym(u.symbol):t.symbol||"")}" autocomplete="off" autocapitalize="characters">
+   <datalist id="t_list">${UNI.list.map(r=>`<option value="${esc(sym(r.symbol))}">${esc(r.name)}</option>`).join("")}</datalist>
+   ${u?`<div class="row" style="margin:8px 0"><div><b>${esc(sym(u.symbol))}</b> <span class="note">${esc(u.name)}</span></div><div class="num" style="font-weight:800">${px?"₹"+px:"…"}</div></div>`:""}
+   ${t.from?`<div class="note" style="margin-bottom:6px">From the Live tab: ${esc(t.from)}</div>`:""}
+   <div class="seg"><button class="${t.side==="buy"?"on buy":""}" data-tside="buy">BUY</button><button class="${t.side==="sell"?"on sell":""}" data-tside="sell">SHORT</button></div>
+   <div class="seg" style="margin-top:8px"><button class="${t.type==="market"?"on":""}" data-ttype="market">Market</button><button class="${t.type==="limit"?"on":""}" data-ttype="limit">Limit</button><button class="${t.type==="stop"?"on":""}" data-ttype="stop">Stop (SL-M)</button></div>
+   <div class="form">
+    ${t.type==="limit"?`<label>Limit price<input id="t_limit" class="inp num" inputmode="decimal" value="${esc(t.limit||"")}"></label>`:""}
+    ${t.type==="stop"?`<label>Trigger price<input id="t_trig" class="inp num" inputmode="decimal" value="${esc(t.trigger||"")}"></label>`:""}
+    <label>Quantity<input id="t_qty" class="inp num" inputmode="numeric" value="${esc(q)}"></label>
+    <label>Stop loss<input id="t_sl" class="inp num" inputmode="decimal" placeholder="optional" value="${esc(t.sl||"")}"></label>
+    <label>Target<input id="t_tgt" class="inp num" inputmode="decimal" placeholder="optional" value="${esc(t.tgt||"")}"></label></div>
+   <div class="chips" style="margin:6px 0 0">${[10000,20000,30000,50000].map(a=>`<button class="chip num" data-tamt="${a}">Qty for ${inr(a)}</button>`).join("")}</div>
+   ${px&&q?`<div class="note" style="margin-top:6px">${q} × ₹${(t.type==="limit"&&t.limit)||(t.type==="stop"&&t.trigger)||px} = ${inr(q*((t.type==="limit"&&+t.limit)||(t.type==="stop"&&+t.trigger)||px))} position · margin ${inr(q*((t.type==="limit"&&+t.limit)||(t.type==="stop"&&+t.trigger)||px)/C.lev)} (×${C.lev}) · free ${inr(available())}</div>`:""}
+   ${W.err?`<div class="tag warn" style="margin-top:8px">${esc(W.err)}</div>`:""}
+   <button class="btn primary" style="width:100%;margin-top:10px" data-tplace>Place ${t.side==="buy"?"BUY":"SHORT"} order</button>
+   <div class="note" style="margin-top:6px">Intraday (MIS), ×${C.lev}, Groww charges and ${C.slip}% slippage each side. Everything still open is squared off at 3:15 PM.</div></div>`}
+function readTicket(){const t=W.ticket||{side:"buy",type:"market"};const v=id=>{const e=$("#"+id);return e?e.value.trim():undefined};
+  const s=(v("t_sym")||"").toUpperCase().replace(/\.NS$/,"");t.symbol=UNI.bySym[s+".NS"]?s+".NS":s;
+  ["qty:t_qty","limit:t_limit","trigger:t_trig","sl:t_sl","tgt:t_tgt"].forEach(k=>{const[a,b]=k.split(":");const x=v(b);if(x!==undefined)t[a]=x});W.ticket=t;return t}
+function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos.reduce((a,p)=>a+unreal(p),0),eq=equity(),closedToday=W.closed.filter(p=>p.day===today);
+  const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
+  const opn=W.orders.filter(o=>o.status==="open");
+  return `<div class="card"><h3>Your dummy wallet</h3><div class="big num ${cls(eq-W.start)}">${inr(eq)}</div>
+   <div class="note">${sgn(eq-W.start)} since ${esc(fmtDay(W.created))} · today ${sgn(tnet)} · free to trade ${inr(available())}${W.pos.length?` · in use ${inr(marginUsed())}`:""}</div>
+   <div class="note" style="margin-top:4px">Live prices from Upstox (1-minute candles, about a minute behind), refreshed every 10 seconds while this tab is open.</div></div>
+  ${ticketHtml()}
+  ${W.pos.length?`<h3 class="sec">Open positions</h3>${W.pos.map(p=>{const px=lastPx(p.symbol),u=unreal(p);return `<div class="card"><div class="row"><div>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry} · ${hhmm(p.entry_ts)}</span></div><div class="num ${cls(u)}" style="font-weight:800">${sgn(u)}</div></div>
+    <div class="note" style="margin:4px 0 8px">now ₹${px??"…"}${p.sl?` · stop ₹${p.sl}`:""}${p.tgt?` · target ₹${p.tgt}`:""} · net of charges if you exit now</div><button class="btn" data-sexit="${p.id}">Exit at market</button></div>`}).join("")}`:""}
+  ${opn.length?`<h3 class="sec">Pending orders</h3>${opn.map(o=>`<div class="card"><div class="row"><div>${side(o.side)} <b>${esc(sym(o.symbol))}</b> <span class="note">${o.qty} · ${o.type==="limit"?"limit ₹"+o.limit:"trigger ₹"+o.trigger}</span></div><button class="btn" data-scancel="${o.id}">Cancel</button></div>
+    <div class="note">now ₹${lastPx(o.symbol)??"…"}${o.sl?` · stop ₹${o.sl}`:""}${o.tgt?` · target ₹${o.tgt}`:""} · placed ${hhmm(o.placed_ts)}</div></div>`).join("")}`:""}
+  ${closedToday.length?`<h3 class="sec">Closed today</h3><div class="card"><table class="num"><tr><th style="text-align:left">Trade</th><th>In → out</th><th>Net</th></tr>${closedToday.slice().reverse().map(p=>`<tr><td style="text-align:left">${side(p.side)} ${esc(sym(p.symbol))}<div class="note">${esc(p.why)}</div></td><td>${p.entry} → ${p.exit}<div class="note">${hhmm(p.entry_ts)}–${hhmm(p.exit_ts)}</div></td><td class="${cls(p.net)}">${sgn(p.net)}</td></tr>`).join("")}</table></div>`:""}
+  <div class="card"><h3>Scorecard</h3>${simCurve()}<table class="num" style="margin-top:6px"><tr><td>Trades</td><td>${W.closed.length} (${wins.length} won, ${loss.length} lost)</td></tr>
+   <tr><td>Win rate</td><td>${W.closed.length?Math.round(100*wins.length/W.closed.length)+"%":"–"}</td></tr><tr><td>Average win / loss</td><td>${sgn(avg(wins))} / ${sgn(avg(loss))}</td></tr>
+   <tr><td>Charges paid</td><td>${inr(W.closed.reduce((a,p)=>a+p.charges,0))}</td></tr><tr><td>Days traded</td><td>${Object.keys(by).length}</td></tr></table>
+   ${Object.keys(by).length?`<table class="num" style="margin-top:8px"><tr><th style="text-align:left">Day</th><th>Net</th></tr>${Object.keys(by).sort().reverse().slice(0,30).map(d=>`<tr><td style="text-align:left">${esc(fmtDay(d))}</td><td class="${cls(by[d])}">${sgn(by[d])}</td></tr>`).join("")}</table>`:""}</div>
+  ${checklist()}
+  <div class="card"><h3>Backup</h3><div class="note">Your wallet is saved on this phone only. Keep a backup code somewhere safe (Notes, WhatsApp to yourself).</div>
+   <div class="row" style="margin-top:8px;gap:8px"><button class="btn" data-sbackup>Copy backup code</button><button class="btn" data-srestore>Restore</button><button class="btn" data-sreset>Reset wallet</button></div>
+   <textarea id="s_code" class="inp" style="margin-top:8px;height:70px;display:${W.showCode?"block":"none"}" placeholder="Paste a backup code here, then tap Restore again">${W.showCode==="out"?esc(btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({},W,{ticket:null,err:null,showCode:null})))))):""}</textarea></div>`}
+let simTimer=null;
+async function simRefresh(full){await loadUniverse();await simSync();const t=W.ticket;if(t&&t.symbol&&UNI.bySym[t.symbol])await price(t.symbol);
+  for(const p of W.pos)await price(p.symbol);if(S.tab==="sim"&&!$("#sheet").classList.contains("open")){const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart;
+    if(!full&&id&&id.startsWith("t_"))return;const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}}
+setInterval(()=>{if(S.tab==="sim"&&document.visibilityState==="visible"&&marketHours())simRefresh(false)},10000);
+function tradeThis(t){const L=t.side==="buy";
+  W.ticket=t.setup==="stocks_in_play"&&t.status==="waiting"?{symbol:t.symbol,side:t.side,type:"stop",trigger:t.trigger,sl:t.stop,tgt:"",amount:10000,from:t.setup_name}
+    :{symbol:t.symbol,side:t.side,type:"market",sl:t.stop,tgt:t.target||"",amount:10000,from:t.setup_name+(t.exit_by?" · exit by "+t.exit_by:"")};
+  W.ticket.qty="";W.err=null;simSave();S.tab="sim";closeSheet();view();simRefresh(true)}
+
 // ---------------------------------------------------------------- events
+document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
+  else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
-  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view()}
+  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices()}
+  else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
+  else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
+  else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
+  else if(t.dataset.tside){readTicket();W.ticket.side=t.dataset.tside;W.err=null;simSave();$("#view").innerHTML=simTab()}
+  else if(t.dataset.ttype){readTicket();W.ticket.type=t.dataset.ttype;W.err=null;simSave();$("#view").innerHTML=simTab()}
+  else if(t.dataset.tamt){const tk=readTicket();const px=lastPx(tk.symbol);const ref=(tk.type==="stop"&&+tk.trigger)||(tk.type==="limit"&&+tk.limit)||px;if(ref){tk.qty=String(Math.floor(+t.dataset.tamt*C.lev/ref))}simSave();$("#view").innerHTML=simTab()}
+  else if(t.dataset.tplace!==undefined){const tk=readTicket();await price(tk.symbol,true);W.err=simPlace(tk);if(!W.err&&W.pos.length)await simSync();simSave();const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}
+  else if(t.dataset.sexit){await price(W.pos.find(p=>p.id===+t.dataset.sexit).symbol,true);simExit(+t.dataset.sexit);$("#view").innerHTML=simTab()}
+  else if(t.dataset.scancel){simCancel(+t.dataset.scancel);$("#view").innerHTML=simTab()}
+  else if(t.dataset.sbackup!==undefined){W.showCode="out";$("#view").innerHTML=simTab();const c=$("#s_code");try{await navigator.clipboard.writeText(c.value)}catch(err){}c.select()}
+  else if(t.dataset.srestore!==undefined){const c=$("#s_code");if(W.showCode==="in"&&c&&c.value.trim()){try{const x=JSON.parse(decodeURIComponent(escape(atob(c.value.trim()))));if(x&&x.start){W=x;W.showCode=null;simSave()}}catch(err){W.err="That backup code didn't work"}}else{W.showCode="in"}$("#view").innerHTML=simTab()}
+  else if(t.dataset.sreset!==undefined){if(W.confirmReset){localStorage.removeItem(SIM_KEY);W=simLoad()}else{W.confirmReset=true;setTimeout(()=>{W.confirmReset=false},5000);t.textContent="Tap again to reset"}if(!W.confirmReset)$("#view").innerHTML=simTab()}
   else if(t.dataset.amt){S.amount=+t.dataset.amt;store("amount",S.amount);view()}
   else if(t.dataset.filter){S.filter=t.dataset.filter;view()}
   else if(t.dataset.sort){S.sort=t.dataset.sort;view()}
@@ -588,6 +780,7 @@ async function boot(){
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+  niftyNow().then(niftyBar);loadUniverse().then(()=>{if(S.tab==="wallet")simRefresh(true)});simSync().catch(()=>{});
 }
 boot();
 </script>

@@ -130,7 +130,7 @@ def run(a):
         get = lambda s: off[s]  # noqa: E731
     else:
         market.universe(log)
-        syms = LT.liquid(a.limit or config.LIVE_STOCKS)
+        syms = LT.liquid(a.limit or 200)
         market.PACE["gap"] = 0.95
         span = "%dd" % int(config.RESEARCH_DAYS * 1.5 + 10)
         get = lambda s: LT.year_text(s, span)  # noqa: E731
