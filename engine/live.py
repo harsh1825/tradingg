@@ -168,6 +168,58 @@ def update(tr, bars, prm):
     tr["result"] = ("right" if tr["money"].get("10000", {}).get("net", 0) > 0 else "wrong") if r["status"] == "closed" else None
 
 
+def set_money(tr, r):
+    tr["money"] = {}
+    for a in config.AMOUNTS:
+        m = I.money(tr, r, a)
+        if m:
+            tr["money"][str(a)] = {"qty": m["qty"], "net": m["net"], "charges": m["charges"]["total"], "gross": m["gross"]}
+
+
+def candidates(doc, s, bars, prev_bars, prm):
+    """Setups on the last completed bar of stock s, unless it already has a trade on or just closed one."""
+    trades = doc["trades"]
+    if len(bars) < 4 or any(t["symbol"] == s and t["status"] in ("pending", "open") for t in trades):
+        return []
+    last_exit = max([t.get("exit_t", 0) for t in trades if t["symbol"] == s and t["status"] == "closed"] or [0])
+    if time.time() - last_exit < prm["cooldown_bars"] * I.STEP:
+        return []
+    i = len(bars) - 1
+    if any(t["symbol"] == s and t["signal_t"] >= bars[i]["t"] for t in trades):
+        return []
+    f = I.features(prev_bars, bars)
+    return [(strength, s, setup, side, bars, i, f) for setup, side, strength in I.signals_at(i, bars, f, prm["setups"])]
+
+
+def take(doc, cands, info, prm, live_price=None):
+    """The strongest new trades (at most new_per_check). With live prices, the dummy enters at the price
+    at the moment of the alert, or skips if it already ran past the entry zone."""
+    trades, new = doc["trades"], []
+    for strength, s, setup, side, bars, i, f in sorted(cands, key=lambda c: -c[0]):
+        if len(new) >= prm["new_per_check"] or len([t for t in trades if t["status"] != "skipped"]) >= prm["max_per_day"]:
+            break
+        if any(t["symbol"] == s and t["status"] in ("pending", "open") for t in trades):
+            continue
+        tr = new_trade(s, info.get(s, {}), setup, side, strength, bars, i, f, prm, len(trades) + 1)
+        if live_price is not None:
+            lp = live_price.get(s)
+            Lg = side == "buy"
+            if lp is None or (Lg and (lp > tr["chase_limit"] or lp <= tr["stop"])) or (not Lg and (lp < tr["chase_limit"] or lp >= tr["stop"])):
+                tr.update(status="skipped", why_skipped="price ran past the entry zone before the alert")
+            else:
+                now = time.time()
+                flat = datetime.datetime.combine(I.clock(now).date(), I.FLAT, I.clock(now).tzinfo).timestamp()
+                dl = min(now + prm["hold_bars"] * I.STEP, flat)
+                tr.update(status="open", entry=round(lp, 2), entry_ts=int(now), entry_time=t_ist(int(now)), deadline_ts=int(dl),
+                          exit_by=t_ist(int(dl)), now=round(lp, 2), R=0.0)
+                set_money(tr, {"status": "open", "entry": lp, "now": lp})
+        trades.append(tr)
+        new.append(tr)
+        log("NEW %s %s %s at %.2f stop %.2f target %.2f%s" % (tr["side"].upper(), s, setup, tr["signal_price"], tr["stop"], tr["target"],
+                                                             " (skipped)" if tr["status"] == "skipped" else ""))
+    return new
+
+
 def totals(trades):
     out = {}
     for a in config.AMOUNTS:
@@ -218,7 +270,16 @@ def run(a):
                                           if test and test.get("chosen") else None), status="running")
     market.PACE["gap"] = 0.2
     log("Live: %d stocks, %s settings %s; running until %s" % (len(syms), "PROVEN" if proven else "unproven", doc["settings"], a.until))
-    while True:
+    from . import realtime
+    import sys
+    rt_done = False
+    if realtime.available():
+        try:
+            rt_done = realtime.run(doc, syms, info, prev, prm, until, sys.modules[__name__])
+        except Exception as e:  # noqa: BLE001 - fall back to the 5-minute mode
+            log("Real-time mode stopped (%s): back to 5-minute mode" % e)
+    doc["mode"] = "real-time" if rt_done else "every 5 minutes"
+    while not rt_done:
         n = now_ist()
         if n >= until or n.time() >= datetime.time(15, 20):
             break

@@ -478,7 +478,7 @@ async function pollLive(){try{const h={Accept:"application/vnd.github.raw+json"}
   if(r.url.startsWith("https://api.github.com"))L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null}catch(e){L.err=String(e.message||e)}}
 function istNow(){return new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000)}
 function marketHours(){const n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.getDay();return d>0&&d<6&&m>=9*60+10&&m<=15*60+30}
-setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},60000);
+setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},15000);
 document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&S.tab==="live"){await pollLive();liveRefresh()}});
 function liveRefresh(){const v=$("#view"),y=window.scrollY;v.innerHTML=liveTab();window.scrollTo(0,y)}
 const LSTAT={pending:["waiting for the next 5-min bar","tag"],open:["OPEN","tag ok"],closed:["",""],skipped:["skipped","tag"]};
@@ -525,7 +525,7 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   const today=istNow().toISOString().slice(0,10),isToday=d&&d.date===today;
   const head=!d?`<div class="card"><h3>Live trades</h3><div class="note">Nothing yet. On market days the finder starts at 9:20 AM and checks the 200 most traded Nifty 500 stocks every 5 minutes until 2:30 PM.${L.err?" ("+esc(L.err)+")":""}</div></div>`:
    `<div class="card"><div class="row"><h3 style="margin:0">Live trades · ${esc(fmtDay(d.date))}</h3><span class="tag ${isToday&&d.status==="running"?"ok":""}">${isToday?esc(d.status):"last market day"}</span></div>
-    <div class="note" style="margin-top:4px">${d.stocks} stocks every 5 minutes${d.last_check?` · last check ${esc(d.last_check)}`:""}${isToday&&d.next_check?` · next ${esc(d.next_check)}`:""} · this page refreshes itself every minute while open</div></div>`;
+    <div class="note" style="margin-top:4px">${d.mode==="real-time"?`<b>Real-time:</b> ${d.stocks} stocks, live prices every ${d.poll_seconds||5} seconds, setups checked the moment each 5-minute candle closes`:`${d.stocks} stocks every 5 minutes`}${d.last_check?` · last check ${esc(d.last_check)}`:""}${isToday&&d.next_check&&d.next_check!=="live"?` · next ${esc(d.next_check)}`:""}${d.updated_at?` · updated ${esc(d.updated_at)}`:""} · this page refreshes itself every 15 seconds while open</div></div>`;
   const warn=d&&!d.proven?`<div class="card" style="border-left:4px solid var(--amber)"><b>Dummy mode.</b> <span class="note">These live setups have not yet passed the 1-year test after charges. Watch, don't trade.</span></div>`:
     d&&d.proven&&d.test?`<div class="card" style="border-left:4px solid var(--green)"><b>Passed the 1-year test</b> <span class="note">(${sgn(d.test.net)} on ₹10k a trade, ${d.test.trades} trades, ${d.test.win_rate}% won, PF ${d.test.profit_factor}). Past results, not a promise.</span></div>`:"";
   if(!d)return head+liveTest()+livePast();
