@@ -37,4 +37,14 @@ def run(a=None):
             print("FAIL %-40s HTTP %d %s" % (name, e.code, msg))
         except Exception as e:  # noqa: BLE001
             print("FAIL %-40s %s" % (name, e))
+    # the shape of the batch 1-minute OHLC answer (for the real-time live finder)
+    keys = "NSE_EQ%7CINE002A01018,NSE_EQ%7CINE040A01034"
+    for path in ("/v3/market-quote/ohlc?interval=I1&instrument_key=" + keys, "/v3/market-quote/ltp?instrument_key=" + keys):
+        req = urllib.request.Request("https://api.upstox.com" + path, headers={
+            "Accept": "application/json", "Authorization": "Bearer " + TOKEN, "User-Agent": "tradingg"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                print("SAMPLE", path.split("?")[0], json.dumps(json.loads(r.read().decode()))[:900])
+        except urllib.error.HTTPError as e:
+            print("SAMPLE FAIL", path.split("?")[0], e.code, e.read().decode()[:200])
     return 0
