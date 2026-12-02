@@ -696,18 +696,33 @@ function ticketHtml(){const t=W.ticket||{symbol:"",side:"buy",type:"market",qty:
 function readTicket(){const t=W.ticket||{side:"buy",type:"market"};const v=id=>{const e=$("#"+id);return e?e.value.trim():undefined};
   const s=(v("t_sym")||"").toUpperCase().replace(/\.NS$/,"");t.symbol=UNI.bySym[s+".NS"]?s+".NS":s;
   ["qty:t_qty","limit:t_limit","trigger:t_trig","sl:t_sl","tgt:t_tgt"].forEach(k=>{const[a,b]=k.split(":");const x=v(b);if(x!==undefined)t[a]=x});W.ticket=t;return t}
+function passbook(){const ev=[];
+  W.pos.forEach(p=>ev.push([p.entry_ts,`${p.side==="buy"?"Bought":"Shorted"} ${p.qty} ${sym(p.symbol)} @ ₹${p.entry}`,-p.qty*p.entry/C.lev]));
+  W.closed.forEach(p=>{ev.push([p.entry_ts,`${p.side==="buy"?"Bought":"Shorted"} ${p.qty} ${sym(p.symbol)} @ ₹${p.entry}`,-p.qty*p.entry/C.lev]);
+    ev.push([p.exit_ts,`${p.side==="buy"?"Sold":"Covered"} ${p.qty} ${sym(p.symbol)} @ ₹${p.exit} (${p.why}; ${p.net>=0?"profit":"loss"} ${sgn(p.net)} after ${inr(p.charges)} charges)`,p.qty*p.entry/C.lev+p.net])});
+  if(!ev.length)return"";ev.sort((a,b)=>b[0]-a[0]);
+  return `<div class="card"><h3>Passbook</h3><table class="num">${ev.slice(0,25).map(([t,l,v])=>`<tr><td style="text-align:left">${esc(l)}<div class="note">${esc(fmtDay(dayOf(t)))} ${hhmm(t)}</div></td><td class="${v>=0?"pos":"neg"}" style="white-space:nowrap">${v>=0?"+":"−"}${inr(Math.abs(v))}</td></tr>`).join("")}</table>
+   <div class="note" style="margin-top:6px">Money out of the wallet when a trade opens (your margin), back in when it closes (margin ± profit or loss, after Groww charges).</div></div>`}
 function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos.reduce((a,p)=>a+unreal(p),0),eq=equity(),closedToday=W.closed.filter(p=>p.day===today);
   const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
   const opn=W.orders.filter(o=>o.status==="open");
-  return `<div class="card"><h3>Your dummy wallet</h3><div class="big num ${cls(eq-W.start)}">${inr(eq)}</div>
-   <div class="note">${sgn(eq-W.start)} since ${esc(fmtDay(W.created))} · today ${sgn(tnet)} · free to trade ${inr(available())}${W.pos.length?` · in use ${inr(marginUsed())}`:""}</div>
-   <div class="note" style="margin-top:4px">Live prices from Upstox (1-minute candles, about a minute behind), refreshed every 10 seconds while this tab is open.</div></div>
+  const inPos=W.pos.reduce((a,p)=>a+p.qty*p.entry/C.lev,0),blocked=W.orders.filter(o=>o.status==="open").reduce((a,o)=>a+o.qty*(o.trigger||o.limit||o.ref)/C.lev,0),posPl=W.pos.reduce((a,p)=>a+unreal(p),0),cash=available();
+  return `<div class="card"><h3>Wallet balance</h3><div class="big num">${inr(cash)}</div>
+   <div class="note">Money free to use now. When you buy or short, your share of the trade (the margin) leaves the wallet; it comes back with the profit or loss when you exit.</div>
+   <table class="num" style="margin-top:8px"><tr><td>In stocks now</td><td>${inr(inPos)}${W.pos.length?` <span class="${cls(posPl)}">${posPl>=0?"+":"−"}${inr(Math.abs(posPl))}</span>`:""}</td></tr>
+   ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}
+   <tr><td><b>Total value</b></td><td><b class="${cls(eq-W.start)}">${inr(eq)}</b> <span class="note">(${sgn(eq-W.start)} since ${esc(fmtDay(W.created))})</span></td></tr>
+   <tr><td>Today</td><td class="${cls(tnet)}">${sgn(tnet)}</td></tr></table>
+   <div class="note" style="margin-top:6px">Live prices from Upstox (1-minute candles, about a minute behind), refreshed every 10 seconds while this tab is open.</div></div>
   ${ticketHtml()}
   ${W.pos.length?`<h3 class="sec">Open positions</h3>${W.pos.map(p=>{const px=lastPx(p.symbol),u=unreal(p);return `<div class="card"><div class="row"><div>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry} · ${hhmm(p.entry_ts)}</span></div><div class="num ${cls(u)}" style="font-weight:800">${sgn(u)}</div></div>
-    <div class="note" style="margin:4px 0 8px">now ₹${px??"…"}${p.sl?` · stop ₹${p.sl}`:""}${p.tgt?` · target ₹${p.tgt}`:""} · net of charges if you exit now</div><button class="btn" data-sexit="${p.id}">Exit at market</button></div>`}).join("")}`:""}
+    <div class="note" style="margin:4px 0 8px">now ₹${px??"…"}${p.sl?` · stop ₹${p.sl}`:""}${p.tgt?` · target ₹${p.tgt}`:""}</div>
+    <table class="num"><tr><td>Your money in it</td><td>${inr(p.qty*p.entry/C.lev)} <span class="note">(${inr(p.qty*p.entry)} of stock at ×${C.lev})</span></td></tr><tr><td>Comes back if you exit now</td><td class="${cls(u)}">${inr(p.qty*p.entry/C.lev+u)}</td></tr></table>
+    <button class="btn" style="margin-top:8px" data-sexit="${p.id}">Exit at market</button></div>`}).join("")}`:""}
   ${opn.length?`<h3 class="sec">Pending orders</h3>${opn.map(o=>`<div class="card"><div class="row"><div>${side(o.side)} <b>${esc(sym(o.symbol))}</b> <span class="note">${o.qty} · ${o.type==="limit"?"limit ₹"+o.limit:"trigger ₹"+o.trigger}</span></div><button class="btn" data-scancel="${o.id}">Cancel</button></div>
     <div class="note">now ₹${lastPx(o.symbol)??"…"}${o.sl?` · stop ₹${o.sl}`:""}${o.tgt?` · target ₹${o.tgt}`:""} · placed ${hhmm(o.placed_ts)}</div></div>`).join("")}`:""}
   ${closedToday.length?`<h3 class="sec">Closed today</h3><div class="card"><table class="num"><tr><th style="text-align:left">Trade</th><th>In → out</th><th>Net</th></tr>${closedToday.slice().reverse().map(p=>`<tr><td style="text-align:left">${side(p.side)} ${esc(sym(p.symbol))}<div class="note">${esc(p.why)}</div></td><td>${p.entry} → ${p.exit}<div class="note">${hhmm(p.entry_ts)}–${hhmm(p.exit_ts)}</div></td><td class="${cls(p.net)}">${sgn(p.net)}</td></tr>`).join("")}</table></div>`:""}
+  ${passbook()}
   <div class="card"><h3>Scorecard</h3>${simCurve()}<table class="num" style="margin-top:6px"><tr><td>Trades</td><td>${W.closed.length} (${wins.length} won, ${loss.length} lost)</td></tr>
    <tr><td>Win rate</td><td>${W.closed.length?Math.round(100*wins.length/W.closed.length)+"%":"–"}</td></tr><tr><td>Average win / loss</td><td>${sgn(avg(wins))} / ${sgn(avg(loss))}</td></tr>
    <tr><td>Charges paid</td><td>${inr(W.closed.reduce((a,p)=>a+p.charges,0))}</td></tr><tr><td>Days traded</td><td>${Object.keys(by).length}</td></tr></table>
