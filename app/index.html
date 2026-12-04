@@ -21,6 +21,9 @@ html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-s
 body{padding:calc(var(--safe-t) + 0px) 0 calc(72px + var(--safe-b))}
 button,select,input,textarea{font:inherit;color:inherit}
 .num{font-variant-numeric:tabular-nums}
+.lv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.lv>div{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:7px 9px;min-width:0}.lv small{display:block;color:var(--muted);font-size:11px}.lv b{font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.lv .wide{grid-column:1/-1}
+.fut{border-radius:10px;padding:7px 10px;margin:6px 0;font-size:13px;font-weight:600}.fut.agree{background:rgba(34,224,122,.12);color:#22e07a}.fut.warn{background:rgba(255,176,32,.12);color:#ffb020}.fut.disagree{background:rgba(255,77,94,.12);color:#ff4d5e}.fut.none{background:rgba(255,255,255,.04);color:var(--muted);font-weight:500}
+
 header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
 padding:calc(10px + var(--safe-t)) 16px 10px;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -540,7 +543,7 @@ function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="bu
    <tr><td>Stoploss</td><td class="neg">₹${t.stop}</td></tr><tr><td>Target</td><td class="pos">${t.target!=null?"₹"+t.target:"none: hold to 3:15"}</td></tr>
    <tr><td>Exit by</td><td>${esc(t.exit_by)}</td></tr>${t.entry!=null?`<tr><td>Dummy entry</td><td>₹${t.entry} at ${esc(t.entry_time||"")}</td></tr>`:""}
    ${t.status==="open"?`<tr><td>Price now</td><td>₹${LT.p[t.symbol]&&LT.on?LT.p[t.symbol]+' <span class="pos">●</span>':t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
-   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}
+   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}${t.late?`<div class="note" style="margin-top:6px;color:#ffb020">⏰ ${esc(t.late)}</div>`:""}
    ${can?`<button class="btn primary" style="width:100%;margin-top:10px" data-tt="${esc(t.id)}">Trade this in the simulator</button>`:""}</div>`}
 function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
   return `<div class="grab" data-close></div><div>${side(t.side)} <b style="font-size:20px">${esc(sym(t.symbol))}</b><div class="note">${esc(t.name)}${t.industry?" · "+esc(t.industry):""}</div></div>
@@ -774,7 +777,7 @@ function ticketHtml(){const t=W.ticket||{symbol:"",side:"buy",type:"market",qty:
     <label>Quantity<input id="t_qty" class="inp num" inputmode="numeric" value="${esc(q)}"></label>
     <label>Stop loss<input id="t_sl" class="inp num" inputmode="decimal" placeholder="optional" value="${esc(t.sl||"")}"></label>
     <label>Target<input id="t_tgt" class="inp num" inputmode="decimal" placeholder="optional" value="${esc(t.tgt||"")}"></label></div>
-   <div class="chips" style="margin:6px 0 0">${[10000,20000,30000,50000].map(a=>`<button class="chip num" data-tamt="${a}">Qty for ${inr(a)}</button>`).join("")}</div>
+   <div class="note" style="margin:8px 0 0">Fill the quantity for:</div><div class="chips" style="margin:4px 0 0;flex-wrap:wrap;overflow:visible">${[10000,20000,30000,50000].map(a=>`<button class="chip num" data-tamt="${a}">${inr(a)}</button>`).join("")}</div>
    ${px&&q?`<div class="note" style="margin-top:6px">${q} × ₹${(t.type==="limit"&&t.limit)||(t.type==="stop"&&t.trigger)||px} = ${inr(q*((t.type==="limit"&&+t.limit)||(t.type==="stop"&&+t.trigger)||px))} position · margin ${inr(q*((t.type==="limit"&&+t.limit)||(t.type==="stop"&&+t.trigger)||px)/C.lev)} (×${C.lev}) · free ${inr(available())}</div>`:""}
    ${W.err?`<div class="tag warn" style="margin-top:8px">${esc(W.err)}</div>`:""}
    <button class="btn primary" style="width:100%;margin-top:10px" data-tplace>Place ${t.side==="buy"?"BUY":"SHORT"} order</button>
@@ -845,26 +848,32 @@ function depthSvg(D,w=340,h=130){const n=D.counts.length,mx=Math.max(1,...D.coun
    return `<rect x="${x+2}" y="${h-22-bh}" width="${bw-4}" height="${bh}" rx="3" fill="${col}" opacity="${0.35+0.65*c/mx}"/><text x="${x+bw/2}" y="${h-24-bh-3}" text-anchor="middle" style="fill:var(--text);font-size:10px">${c||""}</text><text x="${x+bw/2}" y="${h-8}" text-anchor="middle">${lab[i]}</text>`}).join("")}
    <line x1="${10+6*bw}" x2="${10+6*bw}" y1="6" y2="${h-20}" style="stroke:var(--line)" stroke-dasharray="3 3"/></svg>`}
 function funnelSvg(P,w=340,h=230){if(!P||!P.length)return"";const all=P.flatMap(p=>p.p),lim=Math.max(1,...all.map(Math.abs)),n=Math.max(...P.map(p=>p.p.length));
-  const x=i=>8+i*(w-110)/Math.max(1,n-1),y=v=>h/2-v/lim*(h/2-10),gx=w-96;
+  const x=i=>8+i*(w-130)/Math.max(1,n-1),y=v=>h/2-v/lim*(h/2-10),gx=w-114;
   const lines=P.map(p=>{const last=p.p[p.p.length-1]||0;return `<polyline points="${p.p.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="${last>=0?"#22e07a":"#ff4d5e"}" stroke-width="1" opacity=".28"/>`}).join("");
   const top=P.slice().sort((a,b)=>(b.p[b.p.length-1]||0)-(a.p[a.p.length-1]||0)),best=top.slice(0,3),worst=top.slice(-3).reverse();
-  const tag=(p,i,up)=>{const v=p.p[p.p.length-1],yy=up?18+i*22:h-62+i*22;return `<line x1="${x(p.p.length-1)}" y1="${y(v)}" x2="${gx}" y2="${yy}" stroke="${up?"#22e07a":"#ff4d5e"}" stroke-width="1.4" opacity=".9"/><rect x="${gx}" y="${yy-9}" width="94" height="18" rx="5" fill="${up?"rgba(34,224,122,.15)":"rgba(255,77,94,.15)"}" stroke="${up?"#22e07a":"#ff4d5e"}"/><text x="${gx+6}" y="${yy+4}" style="fill:var(--text);font-size:10px;font-weight:700">${esc(p.s)} ${v>0?"+":""}${v.toFixed(1)}%</text>`};
+  const tag=(p,i,up)=>{const v=p.p[p.p.length-1],yy=up?18+i*22:h-62+i*22;return `<line x1="${x(p.p.length-1)}" y1="${y(v)}" x2="${gx}" y2="${yy}" stroke="${up?"#22e07a":"#ff4d5e"}" stroke-width="1.4" opacity=".9"/><rect x="${gx}" y="${yy-9}" width="112" height="18" rx="5" fill="${up?"rgba(34,224,122,.15)":"rgba(255,77,94,.15)"}" stroke="${up?"#22e07a":"#ff4d5e"}"/><text x="${gx+5}" y="${yy+4}" style="fill:var(--text);font-size:9.5px;font-weight:700">${esc(p.s.slice(0,11))} ${v>0?"+":""}${v.toFixed(1)}%</text>`};
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Every big mover today since the open"><line x1="8" x2="${gx-6}" y1="${h/2}" y2="${h/2}" style="stroke:var(--line)"/>${lines}${best.map((p,i)=>tag(p,i,true)).join("")}${worst.map((p,i)=>tag(p,i,false)).join("")}
    <text x="8" y="${h-2}">9:15</text><text x="${x(n-1)}" y="${h-2}" text-anchor="end">now</text></svg>`}
-function miniChart(c,w=300,h=110){const v=c.chart;if(!v||v.length<2)return"";const lv=[...v,c.zone.lo,c.zone.hi,c.stop,c.t1],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
-  const x=i=>4+i*(w-60)/Math.max(1,v.length-1),y=p=>h-6-(p-(lo-pad))/((hi+pad)-(lo-pad))*(h-12),up=c.side==="buy";
-  const ln=(p,col,lab)=>`<line x1="4" x2="${w-56}" y1="${y(p)}" y2="${y(p)}" stroke="${col}" stroke-dasharray="3 3" opacity=".8"/><text x="${w-52}" y="${y(p)+3}" style="fill:${col};font-size:9px">${lab}</text>`;
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><rect x="4" y="${y(c.zone.hi)}" width="${w-60}" height="${Math.max(2,y(c.zone.lo)-y(c.zone.hi))}" fill="${up?"rgba(34,224,122,.16)":"rgba(255,77,94,.16)"}"/>
-   <text x="8" y="${y(c.zone.hi)-3}" style="fill:${up?"#22e07a":"#ff4d5e"};font-size:9px">OB zone ${esc(c.zone.t)}</text>
-   ${ln(c.t2,"#22e07a",(up?"T2 ":"T2 ")+c.t2)}${ln(c.t1,"#22e07a","T1 "+c.t1)}${ln(c.stop,"#ff4d5e","stop "+c.stop)}
-   <polyline points="${v.map((p,i)=>x(i)+","+y(p)).join(" ")}" fill="none" stroke="${up?"#22e07a":"#ff4d5e"}" stroke-width="1.8"/><circle cx="${x(v.length-1)}" cy="${y(v[v.length-1])}" r="3" fill="#fff"/></svg>`}
+function miniChart(c,w=300,h=120){const v=c.chart;if(!v||v.length<2)return"";const lv=[...v,c.zone.lo,c.zone.hi,c.stop,c.t1,c.t2],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
+  const x=i=>4+i*(w-74)/Math.max(1,v.length-1),y=p=>h-6-(p-(lo-pad))/((hi+pad)-(lo-pad))*(h-12),up=c.side==="buy",zc=up?"#22e07a":"#ff4d5e";
+  const labs=[[c.t2,"#22e07a","T2 "+c.t2],[c.t1,"#22e07a","T1 "+c.t1],[c.stop,"#ff4d5e","stop "+c.stop],[(c.zone.lo+c.zone.hi)/2,zc,"zone "+c.zone.t]].map(a=>({p:a[0],col:a[1],t:a[2],y:y(a[0])})).sort((a,b)=>a.y-b.y);
+  for(let k=1;k<labs.length;k++)if(labs[k].y-labs[k-1].y<11)labs[k].y=labs[k-1].y+11;
+  const over=labs.length?labs[labs.length-1].y-(h-3):0;if(over>0)labs.forEach(l=>l.y-=over);
+  const line=(p,col)=>`<line x1="4" x2="${w-70}" y1="${y(p)}" y2="${y(p)}" stroke="${col}" stroke-dasharray="3 3" opacity=".8"/>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><rect x="4" y="${y(c.zone.hi)}" width="${w-74}" height="${Math.max(2,y(c.zone.lo)-y(c.zone.hi))}" fill="${up?"rgba(34,224,122,.16)":"rgba(255,77,94,.16)"}"/>
+   ${line(c.t2,"#22e07a")}${line(c.t1,"#22e07a")}${line(c.stop,"#ff4d5e")}
+   <polyline points="${v.map((p,i)=>x(i)+","+y(p)).join(" ")}" fill="none" stroke="${zc}" stroke-width="1.8"/><circle cx="${x(v.length-1)}" cy="${y(v[v.length-1])}" r="3" fill="#fff"/>
+   ${labs.map(l=>`<text x="${w-66}" y="${l.y+3}" style="fill:${l.col};font-size:9px">${esc(l.t)}</text>`).join("")}</svg>`}
+function futLine(c){const f=c.fut;if(!f)return"";const ic={agree:"✅",warn:"⚠️",disagree:"❌",none:"·"}[f.v]||"";return `<div class="fut ${f.v}">${ic} ${esc(f.say)}${c.oi&&c.oi.oi_chg!=null?` <span class="note">· OI ${c.oi.oi_chg>0?"+":""}${c.oi.oi_chg}%</span>`:""}</div>`}
 function topCard(c,i){const up=c.side==="buy",px=lastPx(c.s+".NS")||c.ltp;
-  return `<div class="card pick" style="border-color:${up?"rgba(34,224,122,.35)":"rgba(255,77,94,.35)"}"><div class="row"><div><span class="pill ${up?"buy":"sell"}">${up?"BULLISH":"BEARISH"}</span> <b style="font-size:17px">${i+1}. ${esc(c.s)}</b><div class="note">${esc(c.name)}${c.sector?" · "+esc(c.sector):""}</div></div>
-   <div style="text-align:right"><div class="num" style="font-weight:800">₹${px}</div><div class="num ${cls(c.chg)}">${c.chg==null?"":(c.chg>0?"+":"")+c.chg+"%"}</div></div></div>
-   <div style="margin:6px 0">${oiTag(c.oi)} <span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
+  return `<div class="card pick" style="border-color:${up?"rgba(34,224,122,.35)":"rgba(255,77,94,.35)"}"><div class="row"><div style="min-width:0"><span class="pill ${up?"buy":"sell"}">${up?"BULLISH":"BEARISH"}</span> <b style="font-size:17px">${i+1}. ${esc(c.s)}</b><div class="note">${esc(c.name)}${c.sector?" · "+esc(c.sector):""}</div></div>
+   <div style="text-align:right;flex:none"><div class="num" style="font-weight:800">₹${px}</div><div class="num ${cls(c.chg)}">${c.chg==null?"":(c.chg>0?"+":"")+c.chg+"%"}</div></div></div>
+   ${futLine(c)}<div style="margin:4px 0"><span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
    ${miniChart(c)}
-   <table class="num"><tr><td>Zone (order block)</td><td>₹${c.zone.lo} – ₹${c.zone.hi}</td></tr><tr><td>Stop</td><td class="neg">₹${c.stop} (${c.risk_pct}%)${c.zone.far?'<div class="note">zone is far away, so the stop is set at 0.6× a normal day\'s move</div>':""}</td></tr>
-   <tr><td>Target 1 / 2</td><td class="pos">₹${c.t1} / ₹${c.t2}</td></tr><tr><td>Reward : risk (to T1)</td><td>${c.rr}</td></tr><tr><td>S1 · R1 · R2 (pivots)</td><td>${c.S1} · ${c.R1} · ${c.R2}</td></tr></table>
+   <div class="lv"><div><small>Stop</small><b class="neg">₹${c.stop}</b> <span class="note">${c.risk_pct}%</span></div><div><small>Reward : risk (T1)</small><b>${c.rr}</b></div>
+   <div><small>Target 1</small><b class="pos">₹${c.t1}</b></div><div><small>Target 2</small><b class="pos">₹${c.t2}</b></div>
+   <div><small>Zone (order block, ${esc(c.zone.t)})</small><b>₹${c.zone.lo} – ${c.zone.hi}</b></div><div><small>S1 · R1 · R2</small><b style="font-size:12.5px">${c.S1} · ${c.R1} · ${c.R2}</b></div>
+   ${c.zone.far?'<div class="wide note">The zone is far away, so the stop is set at 0.6× the stock\'s normal daily move.</div>':""}</div>
    <button class="btn primary" style="width:100%;margin-top:10px" data-mtt="${esc(c.s)}|${c.side}|${c.stop}|${c.t1}">Trade this in the simulator</button></div>`}
 function flowSvg(F,w=340,h=160){if(!F||!F.t||F.t.length<2)return'<div class="note">The sector lines appear after the first few minutes.</div>';
   const names=Object.keys(F.s),lastv=n=>{const a=F.s[n];for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];return 0};
@@ -881,13 +890,11 @@ function marketTab(){const d=L.doc;if(!d){pollLive().then(()=>S.tab==="market"&&
   return `<div class="card"><div class="row"><h3 style="margin:0">Market depth · ${esc((B||{}).time||"")}</h3><span class="note">${D.n} stocks</span></div>
    <div class="split" style="height:14px;margin:10px 0 6px"><span style="width:${pu}%;background:var(--green)"></span><span style="width:${100-pu}%;background:var(--red)"></span></div>
    <div class="row"><b class="pos">${pu}% up (${D.up})</b><b class="neg">${100-pu}% down (${D.down})</b></div>
-   ${depthSvg(D)}<div class="note">How many Nifty 500 stocks are up or down by each % since yesterday's close.</div></div>
+   ${depthSvg(D)}<div class="note">How many Nifty 500 stocks are up or down by each % since yesterday's close.</div>${O?`<div class="note" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><b>Futures today:</b> new buyers in ${(O.counts["Long build-up"]||0)} stocks, new short sellers in ${(O.counts["Short build-up"]||0)}${(O.counts["Short build-up"]||0)>1.5*(O.counts["Long build-up"]||0)?" · sellers are in control":(O.counts["Long build-up"]||0)>1.5*(O.counts["Short build-up"]||0)?" · buyers are in control":" · no clear side"}.</div>`:""}</div>
   <div class="card"><h3>The funnel · biggest movers since 9:15</h3>${funnelSvg(d.paths)}<div class="note">Each line is one of today's 100 biggest movers, from the open to now. The strongest 3 each way are named on the right.</div></div>
-  ${O?`<div class="card"><h3>F&O money flow · ${O.n} stocks with futures</h3>${Object.entries(OIM).map(([k,[m]])=>`<div class="row" style="padding:3px 0"><span>${oiTag({label:k,oi_chg:""}).replace(/ OI %/,"")} <span class="note">${esc(m)}</span></span><b class="num">${O.counts[k]||0}</b></div>`).join("")}
-   <div class="note" style="margin-top:6px">From each stock's near-month future: price and open interest (OI) against yesterday. Not yet tested on past data.</div></div>`:""}
   <h3 class="sec">Top 3 bullish</h3>${T.bull.length?T.bull.map(topCard).join(""):'<div class="card note">No stock has a clear one-way move up yet.</div>'}
   <h3 class="sec">Top 3 bearish</h3>${T.bear.length?T.bear.map(topCard).join(""):'<div class="card note">No stock has a clear one-way move down yet.</div>'}
-  <div class="note" style="margin:-4px 4px 12px">Chosen by strength (one clear direction since the open vs the usual daily move). The year test of trading the #1 at 9:45 made money (that's the Board pick in Live); the zones and targets here are guides and haven't been tested on their own.</div>
+  <div class="note" style="margin:-4px 4px 12px">Chosen from the 10 strongest each way (one clear direction since the open vs the usual daily move), moved up when the futures agree and down when they disagree. The futures check isn't tested yet. The year test of trading the #1 at 9:45 made money (that's the Board pick in Live); the zones and targets here are guides and haven't been tested on their own.</div>
   <div class="card"><h3>Sector flow</h3>${flowSvg(d.flow)}<div class="note">Average % change of each sector through the day: the 3 strongest and 3 weakest.</div></div>
   ${boardCard(d)}`}
 function marketRefresh(){if(S.tab!=="market"||$("#sheet").classList.contains("open"))return;const y=window.scrollY;$("#view").innerHTML=marketTab();window.scrollTo(0,y)}

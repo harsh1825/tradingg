@@ -72,7 +72,15 @@ NICK = {"RELIANCE": ["Reliance", "RIL"], "LT": ["L&T", "Larsen"], "M&M": ["M&M",
 
 
 NOT_AFTER = {"Reliance": r"\s+(Infra\w*|Power|Capital|Communications|Home|Nippon|General)", "LIC": r"\s+Housing",
-             "Kotak": r"\s+Securities", "Bajaj": r"\s+(Auto|Finserv|Housing|Electricals|Consumer|Hindusthan)"}
+             "Kotak": r"\s+Securities", "Bajaj": r"\s+(Auto|Finserv|Housing|Electricals|Consumer|Hindusthan)",
+             "SBI": r"[\s-]+(Cap\w*|Mutual|MF|Funds?|Life|Card\w*|General|Securities|Pension|DFHI|Global)"}
+# a company name that sits inside a longer, different name ("Reserve Bank of India" is not Bank of India)
+NOT_BEFORE = {"BANKINDIA": r"(?<!Reserve\s)(?<!State\s)(?<!Union\s)(?<!Central\s)(?<!Import\s)(?<!Development\s)"}
+# phrases removed before matching: fund and index names that carry a company's name
+SCRUB = re.compile(r"(?i)\bCRISIL[\s-]+(Liquid|Index|IBX|Composite|Short|Dynamic|Medium|Gilt|Hybrid|Corporate|Money|Overnight|\d)[\w\s-]*|"
+                   r"\b(Reserve Bank of India)\b")
+# routine fund notices on the NSE feed (new ETFs, NAVs, index funds): not news about a listed company
+FUND_NOTICE = re.compile(r"(?i)\b(ETF|Mutual Fund|MF|Fund of Funds?|Index Fund|NFO|FoF|Liquid Fund|Overnight Fund)\b")
 
 
 def clean_name(name):
@@ -93,11 +101,11 @@ def aliases(rows):
         nm = clean_name(r.get("name", ""))
         pats = []
         if len(nm) >= 4:
-            pats.append("(?i:" + r"\b" + re.escape(nm).replace(r"\ ", r"\s+") + r"\b)")
+            pats.append(NOT_BEFORE.get(sym, "") + "(?i:" + r"\b" + re.escape(nm).replace(r"\ ", r"\s+") + r"\b)")
             words = nm.split()
             w0 = words[0].lower() if words else ""
             if len(words) >= 2 and w0 not in GENERIC and len(w0) >= 5 and first.get(w0) == 1:
-                pats.append("(?i:" + r"\b" + re.escape(words[0]) + r"(?=\W+(shares?|stock|q[1-4]|results?|profit|net profit|order|board|ipo)\b))")
+                pats.append("(?i:" + r"\b" + re.escape(words[0]) + r"(?=\W+(shares?|stock|q[1-4]|results?|profit|net profit|order|board)\b))")
         if len(sym) >= 4 and sym.isalpha():
             pats.append(r"(?<![A-Za-z])" + re.escape(sym) + r"(?![A-Za-z])")
         for nick in NICK.get(sym, []):
@@ -161,7 +169,9 @@ def collect(rows, hours=36, log=print):
                 when = parse_time(text_of(it, "pubDate"))
                 if when and (now - when).total_seconds() > hours * 3600:
                     continue
-                hay = title + " " + desc
+                if kind == "filing" and FUND_NOTICE.search(title):
+                    continue
+                hay = SCRUB.sub(lambda m: "RBI" if m.group(2) else " ", title + " " + desc)
                 stocks = sorted({sym for rx, sym in al if rx.search(hay)})
                 sent, tags = score(hay)
                 if kind in ("board", "results") and "results" not in tags:

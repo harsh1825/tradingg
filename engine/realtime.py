@@ -119,6 +119,24 @@ def card(s, x, sc, bars, prev_bars, info, oi, atr=None):
             "chart": [round(b["c"], 2) for b in bars], "open": round(x["o"], 2)}
 
 
+FUT_WEIGHT = {"agree": 1.15, "none": 1.0, "warn": 0.9, "disagree": 0.6}
+
+
+def verdict(side, label):
+    """What the futures market says about a card: agree / warn / disagree / none."""
+    if not label:
+        return {"v": "none", "say": "No futures for this stock"}
+    buy = side == "buy"
+    if label == ("Long build-up" if buy else "Short build-up"):
+        return {"v": "agree", "say": "Futures agree: fresh " + ("buying" if buy else "selling") + " (" + label + ")"}
+    if label == ("Short covering" if buy else "Long unwinding"):
+        return {"v": "warn", "say": ("The rise is from short sellers getting out, so it may fade" if buy else
+                                     "The fall is from buyers getting out, so it may slow") + " (" + label + ")"}
+    plain = {"Long build-up": "new buyers are coming in", "Short covering": "short sellers are getting out",
+             "Short build-up": "new short sellers are coming in", "Long unwinding": "buyers are getting out"}
+    return {"v": "disagree", "say": "Futures disagree: " + plain.get(label, label) + " (" + label + ")"}
+
+
 def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every=300):
     """Market screen data: depth histogram, sector flow through the day, stock paths for the funnel,
     and the top 3 up / down cards with levels."""
@@ -159,12 +177,16 @@ def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every
                         for s, x, chg, _ in pick if bars5.get(s)]
     top = {"bull": [], "bear": []}
     for side, want in (("bull", 1), ("bear", -1)):
+        pool = []
         for s, x, chg, sc in sorted([r for r in rows if r[3] * want > 0], key=lambda r: -abs(r[3])):
             c = card(s, x, sc, bars5.get(s) or [], (prev or {}).get(s), info, (oi or {}).get(s), ((sipstats or {}).get(s) or {}).get("atr"))
             if c:
-                top[side].append(c)
-            if len(top[side]) >= 3:
+                c["fut"] = verdict(c["side"], (c.get("oi") or {}).get("label"))
+                pool.append(c)
+            if len(pool) >= 10:                       # the 10 strongest, then futures move them up or down
                 break
+        pool.sort(key=lambda c: -abs(c["score"]) * FUT_WEIGHT[c["fut"]["v"]])
+        top[side] = pool[:3]
     doc["top"] = top
     if oi:
         cnt = {}
@@ -272,7 +294,7 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
 BOARD = {"at": datetime.time(9, 45), "until": datetime.time(9, 52), "top": 1, "k_atr": 0.35}   # passed the year test
 
 
-def board_pick(doc, day, by_isin, info, sipstats, L):
+def board_pick(doc, day, by_isin, info, sipstats, L, at=None):
     """Board pick: at 9:45 the single strongest stock on the market board (biggest one-directional move from
     the open against its usual daily range): buy if up, short if down, stop 0.35x its daily range, out at 3:15."""
     rows = []
@@ -291,7 +313,7 @@ def board_pick(doc, day, by_isin, info, sipstats, L):
         Lg = side == "buy"
         lp = x["c"]
         risk = round(BOARD["k_atr"] * st["atr"], 2)
-        now = time.time()
+        now = at or time.time()
         flat = datetime.datetime.combine(I.clock(now).date(), I.FLAT, I.clock(now).tzinfo).timestamp()
         nfo = info.get(s, {})
         t = {"id": "%s-board-%d" % (s[:-3], int(now)), "n": len(doc["trades"]) + 1, "symbol": s, "name": nfo.get("name", s[:-3]),
@@ -303,13 +325,39 @@ def board_pick(doc, day, by_isin, info, sipstats, L):
              "chase_limit": I.tick(lp + 0.3 * risk if Lg else lp - 0.3 * risk), "strength": round(sc, 2), "score": round(sc, 2),
              "signal_t": int(now) - int(now) % 300, "signal_time": I.clock(now).strftime("%H:%M"), "alert_time": I.clock(now).strftime("%H:%M"),
              "alert_ts": int(now), "qty": {str(a): I.qty_for(lp, a) for a in config.AMOUNTS}, "status": "open", "entry": round(lp, 2),
-             "entry_ts": int(now), "entry_time": I.clock(now).strftime("%H:%M"), "deadline_ts": int(flat), "exit_by": "15:15",
+             "entry_ts": int(now) - (60 if at else 0), "entry_time": I.clock(now).strftime("%H:%M"), "deadline_ts": int(flat), "exit_by": "15:15",
              "now": round(lp, 2), "R": 0.0}
+        if at:
+            t["late"] = ("The finder started late today (%s), so this pick was rebuilt from the 9:45 prices. The entry is the 9:45 price: "
+                         "check the price now before you enter." % L.now_ist().strftime("%H:%M"))
         L.set_money(t, {"status": "open", "entry": lp, "now": lp})
         doc["trades"].append(t)
         made.append(t)
         L.log("BOARD PICK: %s %s at %.2f stop %.2f (strength %+.2f)" % (side.upper(), s, lp, t["stop"], sc))
-    doc["board_pick"] = {"time": L.now_ist().strftime("%H:%M"), "picked": [t["symbol"] for t in made], "rules": {k: str(v) for k, v in BOARD.items()}}
+    doc["board_pick"] = {"time": I.clock(at).strftime("%H:%M") if at else L.now_ist().strftime("%H:%M"), "picked": [t["symbol"] for t in made],
+                         "rules": {k: str(v) for k, v in BOARD.items()}}
+    if at:
+        doc["board_pick"]["late"] = L.now_ist().strftime("%H:%M")
+    return made
+
+
+def board_late(doc, bars5, syms, by_isin, info, sipstats, prm, L, today):
+    """The finder started after 9:52 (GitHub can start a run an hour late): rebuild the 9:45 board from the
+    5-minute bars, take the pick at the 9:45 price, then replay the bars since to see if the stop was hit."""
+    at = datetime.datetime.combine(today, BOARD["at"], I.clock(time.time()).tzinfo).timestamp()
+    isin = {s: i for i, s in by_isin.items()}
+    day = {}
+    for s in syms:
+        b = [x for x in bars5.get(s) or [] if x["t"] < at]
+        if len(b) >= 6 and s in isin:                         # 9:15 to 9:40 bars: the whole first half hour
+            day[isin[s]] = {"o": b[0]["o"], "h": max(x["h"] for x in b), "l": min(x["l"] for x in b), "c": b[-1]["c"]}
+    if len(day) < 0.8 * len(syms):
+        return []
+    made = board_pick(doc, day, by_isin, info, sipstats, L, at=at)
+    for t in made:
+        for b in bars5.get(t["symbol"]) or []:
+            if b["t"] >= at and t["status"] == "open":
+                manage(t, b, None, prm, L)
     return made
 
 
@@ -376,7 +424,14 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     except Exception as e:  # noqa: BLE001 - open interest is extra
         L.log("F&O open interest off today: %s" % e)
         fut = {}
-    board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool(doc.get("board_pick"))
+    board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool((doc.get("board_pick") or {}).get("time"))
+    if not board_done and L.now_ist().time() >= BOARD["until"] and sipstats:
+        try:
+            if board_late(doc, bars5, syms, by_isin, info, sipstats, prm, L, today):
+                L.log("Board pick rebuilt from the 9:45 prices (the finder started late)")
+        except Exception as e:  # noqa: BLE001
+            L.log("Board pick rebuild failed: %s" % e)
+        board_done = bool((doc.get("board_pick") or {}).get("time"))
     doc.update(mode="real-time", poll_seconds=POLL)
     while True:
         n = L.now_ist()
@@ -392,7 +447,7 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
                 L.log("Board pick failed: %s" % e)
             board_done = True
         elif not board_done and nt >= BOARD["until"]:
-            doc["board_pick"] = {"time": None, "picked": [], "missed": "the finder started after 9:52 today"}
+            doc["board_pick"] = {"time": None, "picked": [], "missed": "the 9:45 prices could not be rebuilt today"}
             board_done = True
         if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
             try:
