@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tradingg">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#07090c">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -87,6 +87,37 @@ a{color:var(--blue);text-decoration:none}
 .bar{display:inline-block;height:8px;border-radius:4px;vertical-align:middle}.split{display:flex;height:10px;border-radius:5px;overflow:hidden}
 .nifty{font-size:13px;margin-top:2px}@keyframes spin{to{transform:rotate(360deg)}}.info.spin{animation:spin .8s linear infinite}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
 svg text{fill:var(--muted);font-size:10px}
+
+/* dark theme (OrderBlock-style): near-black, neon green / red, glowing cards */
+:root{color-scheme:dark;--bg:#06080b;--card:#0d1117;--card2:#151b23;--line:#1f2732;--text:#e6edf3;--muted:#8b98a9;--dim:#5b6676;
+--green:#22e07a;--red:#ff4d5e;--amber:#ff8a1f;--blue:#60a5fa}
+html,body{background:radial-gradient(1200px 600px at 50% -200px,#0f1a14 0%,rgba(6,8,11,0) 60%),var(--bg)}
+header{background:rgba(6,8,11,.82);border-bottom:1px solid var(--line)}
+nav{background:rgba(8,11,15,.94);box-shadow:0 -1px 18px rgba(0,0,0,.6);border-top:1px solid var(--line)}
+nav button.on{color:var(--green);text-shadow:0 0 12px rgba(34,224,122,.45)}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,0)) ,var(--card);border:1px solid var(--line);box-shadow:0 0 0 1px rgba(255,255,255,.01),0 8px 24px rgba(0,0,0,.35)}
+.card.pick[style*="border-left"]{border-color:rgba(34,224,122,.35)!important;box-shadow:0 0 0 1px rgba(34,224,122,.12),0 0 28px rgba(34,224,122,.08)}
+.chip{background:var(--card2);border-color:var(--line);color:var(--muted)}.chip.on{background:var(--green);color:#03140a;border-color:var(--green);box-shadow:0 0 14px rgba(34,224,122,.35)}
+.buy{background:rgba(34,224,122,.14);color:#3ff08f;box-shadow:inset 0 0 0 1px rgba(34,224,122,.35)}
+.sell{background:rgba(255,77,94,.14);color:#ff7380;box-shadow:inset 0 0 0 1px rgba(255,77,94,.35)}
+.tag.ok{border-color:rgba(34,224,122,.4);background:rgba(34,224,122,.1);color:#3ff08f}
+.tag.warn{border-color:rgba(255,138,31,.4);background:rgba(255,138,31,.1);color:#ffb05c}
+.dot.y{background:rgba(34,224,122,.15);color:#3ff08f}.dot.n{background:rgba(255,77,94,.15);color:#ff7380}
+.pos{color:var(--green);text-shadow:0 0 10px rgba(34,224,122,.25)}.neg{color:var(--red);text-shadow:0 0 10px rgba(255,77,94,.2)}
+.big{text-shadow:0 0 24px rgba(255,255,255,.06)}
+.seg button.on{background:var(--card);color:var(--text)}
+.seg button.on.buy{background:rgba(34,224,122,.18);color:#3ff08f}.seg button.on.sell{background:rgba(255,77,94,.18);color:#ff7380}
+.inp,textarea,.daysel,select{background:var(--card2);border-color:var(--line);color:var(--text)}
+.inp:focus,textarea:focus{outline:none;border-color:rgba(34,224,122,.6);box-shadow:0 0 0 3px rgba(34,224,122,.15)}
+.btn{background:var(--card2);border-color:var(--line);color:var(--text)}
+.btn.primary{background:linear-gradient(180deg,#34f08f,#18b866);color:#03140a;border-color:transparent;box-shadow:0 0 22px rgba(34,224,122,.3)}
+.x{background:var(--text);color:#06080b}
+.sheet{background:rgba(0,0,0,.6)}.panel{background:#0a0e13;box-shadow:0 -10px 40px rgba(0,0,0,.6)}
+.info{background:var(--card2);border-color:var(--line);color:var(--text)}
+.logo{color:#f4f7fb}.logo b{color:var(--green);text-shadow:0 0 14px rgba(34,224,122,.5)}
+a{color:#7cc4ff}
+td,th{border-bottom-color:var(--line)}
+.odds{background:var(--card2)}
 </style>
 </head>
 <body>
@@ -136,8 +167,8 @@ function lineChart(s,w=340,h=170){
   const hl=(v,col,lab)=>`<line x1="28" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Price through the day">
   <rect x="${x(0)}" y="${y(s.or.high)}" width="${x(2)-x(0)}" height="${Math.max(1,y(s.or.low)-y(s.or.high))}" fill="rgba(37,99,235,.10)"/>
-  ${hl(s.plan.target,"#16a34a","target")}${hl(s.plan.stop,"#dc2626","stop")}
-  <polyline points="${pts}" fill="none" stroke="#111827" stroke-width="1.6"/>
+  ${hl(s.plan.target,"#22e07a","target")}${hl(s.plan.stop,"#ff4d5e","stop")}
+  <polyline points="${pts}" fill="none" style="stroke:var(--text)" stroke-width="1.6"/>
   <circle cx="${x(ei-1)}" cy="${y(s.entry)}" r="4.5" fill="#ea580c"/><circle cx="${x(xi)}" cy="${y(s.outcome.exit)}" r="4.5" fill="none" stroke="#ea580c" stroke-width="2"/>
   <text x="28" y="${h-4}">9:15</text><text x="${x(37)}" y="${h-4}" text-anchor="middle">12:20</text><text x="${w-6}" y="${h-4}" text-anchor="end">3:30</text></svg>
   <div class="legend"><span><b style="background:rgba(37,99,235,.4)"></b>opening range</span><span><b style="background:#ea580c"></b>entry ● exit ○</span></div>`}
@@ -153,15 +184,15 @@ function fanChart(t,w=340,h=150){
   <div class="legend"><span><b style="background:rgba(234,88,12,.25)"></b>middle 50%</span><span><b style="background:rgba(234,88,12,.12)"></b>90% of replays</span><span><b style="background:#ea580c"></b>median</span></div>`}
 function curveChart(curve,amount,w=340,h=160){
   if(!curve||!curve.length)return'<div class="note">No days yet.</div>';const v=[0,...curve.map(c=>c[1])],lo=Math.min(...v),hi=Math.max(...v),r=(hi-lo)||1;
-  const x=i=>30+i*(w-36)/Math.max(1,v.length-1),y=q=>h-18-(q-lo)/r*(h-28);const col=v[v.length-1]>=0?"#16a34a":"#dc2626";
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Paper profit over time"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" stroke="#e4e7eb"/>
+  const x=i=>30+i*(w-36)/Math.max(1,v.length-1),y=q=>h-18-(q-lo)/r*(h-28);const col=v[v.length-1]>=0?"#22e07a":"#ff4d5e";
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Paper profit over time"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--line)"/>
   <polyline points="${v.map((q,i)=>x(i)+","+y(q)).join(" ")}" fill="none" stroke="${col}" stroke-width="2"/>
   <text x="30" y="${h-4}">${esc(curve[0][0].slice(5))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(curve[curve.length-1][0].slice(5))}</text>
   <text x="2" y="${y(hi)+4}">${Math.round(hi)}</text><text x="2" y="${y(lo)}">${Math.round(lo)}</text></svg>`}
 function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
   const a=t.p_target*100,b=t.p_stop*100,c=t.p_neither*100;
-  return `<div class="odds"><i style="width:${a}%;background:var(--green)"></i><i style="width:${c}%;background:#d1d5db"></i><i style="width:${b}%;background:var(--red)"></i></div>
-  <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#d1d5db"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
+  return `<div class="odds"><i style="width:${a}%;background:var(--green)"></i><i style="width:${c}%;background:#3a4350"></i><i style="width:${b}%;background:var(--red)"></i></div>
+  <div class="legend"><span><b style="background:var(--green)"></b>target ${a.toFixed(0)}%</span><span><b style="background:#3a4350"></b>neither ${c.toFixed(0)}%</span><span><b style="background:var(--red)"></b>stop ${b.toFixed(0)}%</span><span>avg ${t.avg_R>0?"+":""}${t.avg_R}R</span></div>`}
 
 // ---------------------------------------------------------------- views
 const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],
@@ -200,7 +231,7 @@ function picks(){const d=pdoc();if(!d)return'<div class="empty">The first picks 
    <li>Not filled by <b>2:30 PM</b>? Cancel it. Filled? Anything still open, close it by <b>3:15 PM</b>.</li></ol></div>`}
   ${d.picks.map(p=>pickCard(p,n)).join("")||'<div class="empty">No stock passed the rules for this day.</div>'}`}
 function pickCard(p,n){const L=p.side==="buy",q=share(p,S.amount),r=p.result,s=r&&r.sim&&r.sim[String(S.amount)];
-  const badge=r?(r.filled?(r.status==="right"?'<span class="tag ok">RIGHT</span>':'<span class="tag" style="color:#b91c1c;border-color:#fecaca;background:#fef2f2">WRONG</span>'):`<span class="tag">${esc(r.status)}</span>`):"";
+  const badge=r?(r.filled?(r.status==="right"?'<span class="tag ok">RIGHT</span>':'<span class="tag" style="color:#ff8a95;border-color:rgba(255,77,94,.35);background:rgba(255,77,94,.1)">WRONG</span>'):`<span class="tag">${esc(r.status)}</span>`):"";
   return `<div class="card sig" data-pick="${esc(p.symbol)}"><div class="top"><span class="dim num">#${p.rank}</span>${side(p.side)}<span class="sym">${esc(sym(p.symbol))}</span>${badge}
    <span class="res num ${r&&r.filled?cls(s&&s.net):""}">${r&&r.filled&&s?sgn(s.net):""}${r&&r.filled?`<div class="note num">${r.R>0?"+":""}${r.R}R · ${esc(r.reason)}</div>`:""}</span></div>
    <div class="note" style="margin-top:2px">${esc(p.name)}</div>
@@ -232,8 +263,8 @@ function pickDetail(p){const d=pdoc(),n=Math.max(1,d.picks.length),r=p.result,L=
 function pickChart(p,w=340,h=170){const c=p.result.closes,lv=[...c,p.stop,p.target,p.trigger],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
   const y=v=>h-18-(v-(lo-pad))/((hi+pad)-(lo-pad))*(h-26),x=i=>28+i*(w-34)/74,slot=t=>{const[a,b]=t.split(":").map(Number);return (a*60+b-555)/5};
   const hl=(v,col,lab)=>`<line x1="28" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
-  const r=p.result;return `<svg viewBox="0 0 ${w} ${h}" width="100%">${hl(p.target,"#16a34a","target")}${hl(p.stop,"#dc2626","stop")}${hl(p.trigger,"#ea580c","entry")}
-  <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#111827" stroke-width="1.6"/>
+  const r=p.result;return `<svg viewBox="0 0 ${w} ${h}" width="100%">${hl(p.target,"#22e07a","target")}${hl(p.stop,"#ff4d5e","stop")}${hl(p.trigger,"#ea580c","entry")}
+  <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" style="stroke:var(--text)" stroke-width="1.6"/>
   ${r.filled?`<circle cx="${x(slot(r.entry_time))}" cy="${y(r.entry)}" r="4.5" fill="#ea580c"/><circle cx="${x(Math.min(74,slot(r.exit_time)-1))}" cy="${y(r.exit)}" r="4.5" fill="none" stroke="#ea580c" stroke-width="2"/>`:""}
   <text x="28" y="${h-4}">9:15</text><text x="${w-6}" y="${h-4}" text-anchor="end">3:30</text></svg>`}
 
@@ -259,7 +290,7 @@ function proof(){const X=S.research;if(!X)return'<div class="card"><h3>1-year pr
   const lines=[["rules","#ea580c"],["random","#9ca3af"]].map(([k,c])=>[V[k].curve,c]);
   const all=lines.flatMap(([cv])=>cv.map(x=>x[1])).concat([0]),lo=Math.min(...all),hi=Math.max(...all),w=340,h=160,n=Math.max(...lines.map(([cv])=>cv.length));
   const x=i=>30+i*(w-36)/Math.max(1,n-1),y=v=>h-18-(v-lo)/((hi-lo)||1)*(h-28);
-  const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" stroke="#e4e7eb"/>${lines.map(([cv,c])=>`<polyline points="${cv.map((p,i)=>x(i)+","+y(p[1])).join(" ")}" fill="none" stroke="${c}" stroke-width="2"/>`).join("")}
+  const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="30" x2="${w-6}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--line)"/>${lines.map(([cv,c])=>`<polyline points="${cv.map((p,i)=>x(i)+","+y(p[1])).join(" ")}" fill="none" stroke="${c}" stroke-width="2"/>`).join("")}
    <text x="30" y="${h-4}">${esc(X.from.slice(0,7))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(X.to.slice(0,7))}</text><text x="2" y="${y(hi)+4}">${Math.round(hi/1000)}k</text><text x="2" y="${y(lo)}">${Math.round(lo/1000)}k</text></svg>
    <div class="legend"><span><b style="background:#ea580c"></b>Tradingg rules</span><span><b style="background:#9ca3af"></b>random picks</span></div>`;
   const beat=R.net>rd.net;
@@ -421,10 +452,10 @@ function about(){return `<div class="card"><h3>What Tradingg does</h3>
 function yearChart(p,w=340,h=150){const c=p.closes.map(x=>x[1]),lv=[...c,p.plan.stop,p.plan.target],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.05||1;
   const y=v=>h-18-(v-(lo-pad))/((hi+pad)-(lo-pad))*(h-26),x=i=>6+i*(w-12)/Math.max(1,c.length-1);
   const hl=(v,col,lab)=>`<line x1="6" x2="${w-6}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="4 4"/><text x="${w-6}" y="${y(v)-3}" text-anchor="end" style="fill:${col}">${lab} ${v}</text>`;
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="One year of prices">${hl(p.plan.target,"#16a34a","target")}${hl(p.plan.stop,"#dc2626","stop")}
-   <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="#111827" stroke-width="1.6"/>
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="One year of prices">${hl(p.plan.target,"#22e07a","target")}${hl(p.plan.stop,"#ff4d5e","stop")}
+   <polyline points="${c.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" style="stroke:var(--text)" stroke-width="1.6"/>
    <text x="6" y="${h-4}">${esc(p.closes[0][0].slice(0,7))}</text><text x="${w-6}" y="${h-4}" text-anchor="end">${esc(p.as_of)}</text></svg>`}
-function testCurve(X,w=340,h=150){const L=[[X.rules,"#ea580c"],[X.nifty,"#2563eb"],[X.random,"#9ca3af"]].filter(([v])=>v&&v.curve);
+function testCurve(X,w=340,h=150){const L=[[X.rules,"#ea580c"],[X.nifty,"#60a5fa"],[X.random,"#9ca3af"]].filter(([v])=>v&&v.curve);
   const all=L.flatMap(([v])=>v.curve.map(p=>p[1])),lo=Math.min(...all),hi=Math.max(...all),n=Math.max(...L.map(([v])=>v.curve.length));
   const x=i=>34+i*(w-40)/Math.max(1,n-1),y=v=>h-18-(v-lo)/((hi-lo)||1)*(h-28);
   return `<svg viewBox="0 0 ${w} ${h}" width="100%">${L.map(([v,c])=>`<polyline points="${v.curve.map((p,i)=>x(i*(n-1)/Math.max(1,v.curve.length-1))+","+y(p[1])).join(" ")}" fill="none" stroke="${c}" stroke-width="2"/>`).join("")}
@@ -532,8 +563,8 @@ function dayCard(d,T,tr,a){const taken=tr.filter(t=>t.status==="open"||t.status=
   const nowM=Math.min(930,Math.max(555,(()=>{const n=istNow();return n.getHours()*60+n.getMinutes()})()));if(T.open_pnl)pts.push([nowM,run+T.open_pnl]);
   const w=340,h=120,vals=pts.map(p=>p[1]).concat([0]),lo=Math.min(...vals),hi=Math.max(...vals),x=m=>8+(m-555)*(w-16)/375,y=v=>h-16-(v-lo)/((hi-lo)||1)*(h-26);
   const path=pts.map((p,i)=>(i?`L${x(p[0])},${y(pts[i-1][1])} `:"")+`L${x(p[0])},${y(p[1])}`).join(" ").replace(/^L/,"M");
-  const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Profit through the day"><line x1="8" x2="${w-8}" y1="${y(0)}" y2="${y(0)}" stroke="#e4e7eb"/>
-   <path d="${path}" fill="none" stroke="${net>=0?"#16a34a":"#dc2626"}" stroke-width="2"/><text x="8" y="${h-2}">9:15</text><text x="${w/2}" y="${h-2}" text-anchor="middle">12:30</text><text x="${w-8}" y="${h-2}" text-anchor="end">3:30</text></svg>`;
+  const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Profit through the day"><line x1="8" x2="${w-8}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--line)"/>
+   <path d="${path}" fill="none" stroke="${net>=0?"#22e07a":"#ff4d5e"}" stroke-width="2"/><text x="8" y="${h-2}">9:15</text><text x="${w/2}" y="${h-2}" text-anchor="middle">12:30</text><text x="${w-8}" y="${h-2}" text-anchor="end">3:30</text></svg>`;
   return `<div class="card"><h3>If you took every trade today · ${inr(S.amount)} each</h3>
    <div class="big num ${cls(net)}">${sgn(net)}</div>
    <div class="note">${T.closed||0} closed (${T.right||0} right, ${(T.closed||0)-(T.right||0)} wrong): <b>${sgn(T.net||0)}</b> after ${inr(T.charges||0)} charges${T.open_pnl?` · still open: ${sgn(T.open_pnl)}`:""}. Exits exactly as planned (stop, target or exit-by time, all out by 3:15).</div>
@@ -544,7 +575,7 @@ function boardCard(d){const B=d&&d.board;if(!B)return"";const X=S.btest,mx=Math.
   const c=B.counts||{},tot=(c.bull||0)+(c.bear||0)+(c.flat||0)||1,sec=B.sectors||[];
   return `<h3 class="sec">Market board · ${esc(B.time)}</h3><div class="card">
    <div class="note">Strength = how far a stock has moved in one clear direction since the open, compared with its usual daily move (1 = a whole normal day's move). Updates every minute. Tap a stock to practise it in the Simulator.</div>
-   <div class="split" style="margin-top:8px"><span style="width:${100*(c.bull||0)/tot}%;background:var(--green)"></span><span style="width:${100*(c.flat||0)/tot}%;background:#d1d5db"></span><span style="width:${100*(c.bear||0)/tot}%;background:var(--red)"></span></div>
+   <div class="split" style="margin-top:8px"><span style="width:${100*(c.bull||0)/tot}%;background:var(--green)"></span><span style="width:${100*(c.flat||0)/tot}%;background:#3a4350"></span><span style="width:${100*(c.bear||0)/tot}%;background:var(--red)"></span></div>
    <div class="note">${c.bull||0} strong up · ${c.flat||0} no clear direction · ${c.bear||0} strong down</div>
    <h3 style="margin-top:12px">Strongest up</h3><table class="num">${B.bull.map(row).join("")||'<tr><td class="note">None yet</td></tr>'}</table>
    <h3 style="margin-top:12px">Strongest down</h3><table class="num">${B.bear.map(row).join("")||'<tr><td class="note">None yet</td></tr>'}</table>
@@ -714,8 +745,8 @@ function simCancel(id){const o=W.orders.find(x=>x.id===id);if(o&&o.status==="ope
 function dayStats(){const by={};W.closed.forEach(p=>{by[p.day]=(by[p.day]||0)+p.net});return by}
 function simCurve(w=340,h=120){const by=dayStats(),days=Object.keys(by).sort();if(!days.length)return"";let v=W.start;const pts=[[W.created,v]].concat(days.map(d=>[d,v+=by[d]]));
   const vals=pts.map(p=>p[1]).concat([W.start]),lo=Math.min(...vals),hi=Math.max(...vals),x=i=>8+i*(w-16)/Math.max(1,pts.length-1),y=v=>h-16-(v-lo)/((hi-lo)||1)*(h-26);
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="8" x2="${w-8}" y1="${y(W.start)}" y2="${y(W.start)}" stroke="#e4e7eb" stroke-dasharray="4 4"/>
-   <polyline points="${pts.map((p,i)=>x(i)+","+y(p[1])).join(" ")}" fill="none" stroke="${pts[pts.length-1][1]>=W.start?"#16a34a":"#dc2626"}" stroke-width="2"/>
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="8" x2="${w-8}" y1="${y(W.start)}" y2="${y(W.start)}" style="stroke:var(--line)" stroke-dasharray="4 4"/>
+   <polyline points="${pts.map((p,i)=>x(i)+","+y(p[1])).join(" ")}" fill="none" stroke="${pts[pts.length-1][1]>=W.start?"#22e07a":"#ff4d5e"}" stroke-width="2"/>
    <text x="8" y="${h-2}">${esc(fmtDay(pts[0][0]))}</text><text x="${w-8}" y="${h-2}" text-anchor="end">${esc(fmtDay(pts[pts.length-1][0]))}</text></svg>`}
 function checklist(){const by=dayStats(),days=Object.keys(by),worst=days.length?Math.min(...days.map(d=>by[d])):0,net=realized(),eq=equity();
   const items=[[days.length>=20,`At least 20 market days of trading (${days.length} so far)`],[eq>W.start,`Wallet above ₹1,00,000 (now ${inr(eq)})`],
