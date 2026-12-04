@@ -65,7 +65,7 @@ def prev_day(fut, today, log=log):
     for sym, f in fut.items():
         k = urllib.parse.quote(f["key"], safe="")
         got, err = market._upstox_get("/%s/days/1/%s/%s" % (k, to, fr), tries=2)
-        cs = sorted(((got or {}).get("data") or {}).get("candles") or [], key=lambda c: c[0])
+        cs = sorted(got or [], key=lambda c: c[0])
         if cs:
             f["prev_close"], f["prev_oi"] = cs[-1][4], (cs[-1][6] if len(cs[-1]) > 6 else None)
     ok = sum(1 for f in fut.values() if f.get("prev_oi"))
