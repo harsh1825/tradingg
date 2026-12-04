@@ -196,6 +196,7 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
 
 // ---------------------------------------------------------------- views
 const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],
+ ["market","Market",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
  ["wallet","Simulator",'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'],
  ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
  ["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>']];
@@ -204,7 +205,7 @@ function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab==
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){store("tab",S.tab);nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function view(){store("tab",S.tab);nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,market:marketTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
 function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record","live"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
@@ -603,7 +604,7 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
    <div class="note" style="margin:-4px 4px 10px">Year test at ₹10k a trade: Board pick +₹23,711, Stocks in Play +₹14,394, after charges. Both win only about 1 trade in 3; the winners run until 3:15. Practise them in the Simulator first.</div>`;
   const enterNow=`<h3 class="sec">Enter now · ${now_.length} fresh</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh in the last 10 minutes. New trades can appear at every 5-minute close until 2:30 PM (next check ${esc(d.next_check==="live"?"at the next 5-minute close":d.next_check||"soon")}); this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
    <div class="note" style="margin:-4px 4px 10px">Unproven setups: they lost money in the year test. ${tr.filter(t=>!t.tested&&t.status!=="skipped").length} so far today; older ones are further down.</div>`;
-  return head+warn+enterNow+sipHead+boardCard(d)+dayCard(d,T,tr,a)+plan+`
+  return head+warn+enterNow+sipHead+dayCard(d,T,tr,a)+plan+`
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
@@ -662,12 +663,14 @@ function simTick(){const nowS=Math.floor(Date.now()/1000);let ch=false;const n=i
   if(ch){W.synced=W.synced||{};const mm=nowS-nowS%60;new Set([...W.pos,...W.closed.slice(-5)].map(p=>p.symbol)).forEach(s_=>{W.synced[s_]=Math.max(W.synced[s_]||0,mm-60)});simSave()}return ch}
 function tickSymbols(){const set=new Set();if(W.ticket&&W.ticket.symbol)set.add(W.ticket.symbol);W.pos.forEach(p=>set.add(p.symbol));W.orders.filter(o=>o.status==="open").forEach(o=>set.add(o.symbol));
   if(S.tab==="live"&&L.doc)(L.doc.trades||[]).filter(t=>t.status==="open"||t.status==="waiting").forEach(t=>set.add(t.symbol));
-  if(S.tab==="invest"){(S.inv?S.inv.picks:[]).forEach(p=>set.add(p.symbol));(S.invport?S.invport.open:[]).forEach(p=>set.add(p.symbol))}return[...set]}
+  if(S.tab==="invest"){(S.inv?S.inv.picks:[]).forEach(p=>set.add(p.symbol));(S.invport?S.invport.open:[]).forEach(p=>set.add(p.symbol))}
+  if(S.tab==="market"&&L.doc&&L.doc.top){[...L.doc.top.bull,...L.doc.top.bear].forEach(c=>set.add(c.s+".NS"))}return[...set]}
 setInterval(async()=>{if(!upxTok()||document.visibilityState!=="visible"||!marketHours())return;const ok=await ticks(tickSymbols());if(!ok)return;niftyBar();
   const moved=simTick();if($("#sheet").classList.contains("open"))return;const a=document.activeElement,typing=a&&a.id&&(a.id.startsWith("t_")||a.id==="s_code");
   if(S.tab==="wallet"&&!typing){const y=window.scrollY;$("#view").innerHTML=simTab();window.scrollTo(0,y)}
   else if(S.tab==="invest"){const y=window.scrollY;$("#view").innerHTML=investTab();window.scrollTo(0,y)}
-  else if(S.tab==="live"&&L.doc){liveRefresh()}},2000);
+  else if(S.tab==="live"&&L.doc){liveRefresh()}
+  else if(S.tab==="market"&&L.doc){marketRefresh()}},2000);
 async function niftyNow(){try{const k=encodeURIComponent("NSE_INDEX|Nifty 50"),to=todayIST(),fr=ymd(new Date(Date.now()-12*864e5));
   const [a,b]=await Promise.all([fetch(`${UPX}intraday/${k}/minutes/1`).then(r=>r.json()),fetch(`${UPX}${k}/days/1/${to}/${fr}`).then(r=>r.json())]);
   const cs=(a.data||{}).candles||[],ds=((b.data||{}).candles||[]).map(c=>[c[0].slice(0,10),c[4]]).filter(d=>d[0]<to).sort();
@@ -833,13 +836,70 @@ function tradeThis(t){const L=t.side==="buy";
     :{symbol:t.symbol,side:t.side,type:"market",sl:t.stop,tgt:t.target||"",amount:10000,from:t.setup_name+(t.exit_by?" · exit by "+t.exit_by:"")};
   W.ticket.qty="";W.err=null;simSave();S.tab="sim";closeSheet();view();simRefresh(true)}
 
+// ---------------------------------------------------------------- market screen (OrderBlock-style)
+const OIM={"Long build-up":["new buyers coming in","ok"],"Short covering":["short sellers getting out","ok"],"Short build-up":["new short sellers coming in","warn"],"Long unwinding":["buyers getting out","warn"]};
+function oiTag(o){if(!o)return"";const m=OIM[o.label]||["",""];return `<span class="tag ${m[1]}" title="${esc(m[0])}">${esc(o.label)}</span><span class="note"> OI ${o.oi_chg>0?"+":""}${o.oi_chg}%</span>`}
+function depthSvg(D,w=340,h=130){const n=D.counts.length,mx=Math.max(1,...D.counts),bw=(w-20)/n;
+  const lab=["<-5","-5","-4","-3","-2","-1","+0","+1","+2","+3","+4","+5+"];
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="How many stocks are up or down by each %">${D.counts.map((c,i)=>{const x=10+i*bw,bh=(h-34)*c/mx,col=i<6?"#ff4d5e":"#22e07a";
+   return `<rect x="${x+2}" y="${h-22-bh}" width="${bw-4}" height="${bh}" rx="3" fill="${col}" opacity="${0.35+0.65*c/mx}"/><text x="${x+bw/2}" y="${h-24-bh-3}" text-anchor="middle" style="fill:var(--text);font-size:10px">${c||""}</text><text x="${x+bw/2}" y="${h-8}" text-anchor="middle">${lab[i]}</text>`}).join("")}
+   <line x1="${10+6*bw}" x2="${10+6*bw}" y1="6" y2="${h-20}" style="stroke:var(--line)" stroke-dasharray="3 3"/></svg>`}
+function funnelSvg(P,w=340,h=230){if(!P||!P.length)return"";const all=P.flatMap(p=>p.p),lim=Math.max(1,...all.map(Math.abs)),n=Math.max(...P.map(p=>p.p.length));
+  const x=i=>8+i*(w-110)/Math.max(1,n-1),y=v=>h/2-v/lim*(h/2-10),gx=w-96;
+  const lines=P.map(p=>{const last=p.p[p.p.length-1]||0;return `<polyline points="${p.p.map((v,i)=>x(i)+","+y(v)).join(" ")}" fill="none" stroke="${last>=0?"#22e07a":"#ff4d5e"}" stroke-width="1" opacity=".28"/>`}).join("");
+  const top=P.slice().sort((a,b)=>(b.p[b.p.length-1]||0)-(a.p[a.p.length-1]||0)),best=top.slice(0,3),worst=top.slice(-3).reverse();
+  const tag=(p,i,up)=>{const v=p.p[p.p.length-1],yy=up?18+i*22:h-62+i*22;return `<line x1="${x(p.p.length-1)}" y1="${y(v)}" x2="${gx}" y2="${yy}" stroke="${up?"#22e07a":"#ff4d5e"}" stroke-width="1.4" opacity=".9"/><rect x="${gx}" y="${yy-9}" width="94" height="18" rx="5" fill="${up?"rgba(34,224,122,.15)":"rgba(255,77,94,.15)"}" stroke="${up?"#22e07a":"#ff4d5e"}"/><text x="${gx+6}" y="${yy+4}" style="fill:var(--text);font-size:10px;font-weight:700">${esc(p.s)} ${v>0?"+":""}${v.toFixed(1)}%</text>`};
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Every big mover today since the open"><line x1="8" x2="${gx-6}" y1="${h/2}" y2="${h/2}" style="stroke:var(--line)"/>${lines}${best.map((p,i)=>tag(p,i,true)).join("")}${worst.map((p,i)=>tag(p,i,false)).join("")}
+   <text x="8" y="${h-2}">9:15</text><text x="${x(n-1)}" y="${h-2}" text-anchor="end">now</text></svg>`}
+function miniChart(c,w=300,h=110){const v=c.chart;if(!v||v.length<2)return"";const lv=[...v,c.zone.lo,c.zone.hi,c.stop,c.t1],lo=Math.min(...lv),hi=Math.max(...lv),pad=(hi-lo)*.06||1;
+  const x=i=>4+i*(w-60)/Math.max(1,v.length-1),y=p=>h-6-(p-(lo-pad))/((hi+pad)-(lo-pad))*(h-12),up=c.side==="buy";
+  const ln=(p,col,lab)=>`<line x1="4" x2="${w-56}" y1="${y(p)}" y2="${y(p)}" stroke="${col}" stroke-dasharray="3 3" opacity=".8"/><text x="${w-52}" y="${y(p)+3}" style="fill:${col};font-size:9px">${lab}</text>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><rect x="4" y="${y(c.zone.hi)}" width="${w-60}" height="${Math.max(2,y(c.zone.lo)-y(c.zone.hi))}" fill="${up?"rgba(34,224,122,.16)":"rgba(255,77,94,.16)"}"/>
+   <text x="8" y="${y(c.zone.hi)-3}" style="fill:${up?"#22e07a":"#ff4d5e"};font-size:9px">OB zone ${esc(c.zone.t)}</text>
+   ${ln(c.t2,"#22e07a",(up?"T2 ":"T2 ")+c.t2)}${ln(c.t1,"#22e07a","T1 "+c.t1)}${ln(c.stop,"#ff4d5e","stop "+c.stop)}
+   <polyline points="${v.map((p,i)=>x(i)+","+y(p)).join(" ")}" fill="none" stroke="${up?"#22e07a":"#ff4d5e"}" stroke-width="1.8"/><circle cx="${x(v.length-1)}" cy="${y(v[v.length-1])}" r="3" fill="#fff"/></svg>`}
+function topCard(c,i){const up=c.side==="buy",px=lastPx(c.s+".NS")||c.ltp;
+  return `<div class="card pick" style="border-color:${up?"rgba(34,224,122,.35)":"rgba(255,77,94,.35)"}"><div class="row"><div><span class="pill ${up?"buy":"sell"}">${up?"BULLISH":"BEARISH"}</span> <b style="font-size:17px">${i+1}. ${esc(c.s)}</b><div class="note">${esc(c.name)}${c.sector?" · "+esc(c.sector):""}</div></div>
+   <div style="text-align:right"><div class="num" style="font-weight:800">₹${px}</div><div class="num ${cls(c.chg)}">${c.chg==null?"":(c.chg>0?"+":"")+c.chg+"%"}</div></div></div>
+   <div style="margin:6px 0">${oiTag(c.oi)} <span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
+   ${miniChart(c)}
+   <table class="num"><tr><td>Zone (order block)</td><td>₹${c.zone.lo} – ₹${c.zone.hi}</td></tr><tr><td>Stop</td><td class="neg">₹${c.stop} (${c.risk_pct}%)</td></tr>
+   <tr><td>Target 1 / 2</td><td class="pos">₹${c.t1} / ₹${c.t2}</td></tr><tr><td>Reward : risk (to T1)</td><td>${c.rr}</td></tr><tr><td>S1 · R1 · R2 (pivots)</td><td>${c.S1} · ${c.R1} · ${c.R2}</td></tr></table>
+   <button class="btn primary" style="width:100%;margin-top:10px" data-mtt="${esc(c.s)}|${c.side}|${c.stop}|${c.t1}">Trade this in the simulator</button></div>`}
+function flowSvg(F,w=340,h=160){if(!F||!F.t||F.t.length<2)return'<div class="note">The sector lines appear after the first few minutes.</div>';
+  const names=Object.keys(F.s),lastv=n=>{const a=F.s[n];for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];return 0};
+  const ord=names.sort((a,b)=>lastv(b)-lastv(a)),show=ord.slice(0,3).concat(ord.slice(-3)),vals=show.flatMap(n=>F.s[n].filter(v=>v!=null)),lim=Math.max(.5,...vals.map(Math.abs));
+  const x=i=>6+i*(w-120)/Math.max(1,F.t.length-1),y=v=>h/2-v/lim*(h/2-12),cols=["#22e07a","#4ade80","#86efac","#fca5a5","#ff7380","#ff4d5e"];
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%"><line x1="6" x2="${w-114}" y1="${h/2}" y2="${h/2}" style="stroke:var(--line)"/>
+   ${show.map((n,k)=>{const a=F.s[n];const pts=a.map((v,i)=>v==null?null:x(i)+","+y(v)).filter(Boolean).join(" ");const lv=lastv(n);
+     return `<polyline points="${pts}" fill="none" stroke="${cols[k]}" stroke-width="1.8"/><text x="${w-110}" y="${Math.min(h-4,Math.max(10,y(lv)+3))}" style="fill:${cols[k]};font-size:9px">${esc(n.slice(0,16))} ${lv>0?"+":""}${lv}%</text>`}).join("")}
+   <text x="6" y="${h-2}">${esc(F.t[0])}</text><text x="${w-114}" y="${h-2}" text-anchor="end">${esc(F.t[F.t.length-1])}</text></svg>`}
+function marketTab(){const d=L.doc;if(!d){pollLive().then(()=>S.tab==="market"&&marketRefresh());return'<div class="empty">Loading the market…</div>'}
+  const D=d.depth,T=d.top||{bull:[],bear:[]},B=d.board,O=d.oi_summary;
+  if(!D)return`<div class="card note">The market screen fills in a minute after 9:15 AM on market days (it shows the last session after the close).</div>`+boardCard(d);
+  const pu=Math.round(100*D.up/Math.max(1,D.n));
+  return `<div class="card"><div class="row"><h3 style="margin:0">Market depth · ${esc((B||{}).time||"")}</h3><span class="note">${D.n} stocks</span></div>
+   <div class="split" style="height:14px;margin:10px 0 6px"><span style="width:${pu}%;background:var(--green)"></span><span style="width:${100-pu}%;background:var(--red)"></span></div>
+   <div class="row"><b class="pos">${pu}% up (${D.up})</b><b class="neg">${100-pu}% down (${D.down})</b></div>
+   ${depthSvg(D)}<div class="note">How many Nifty 500 stocks are up or down by each % since yesterday's close.</div></div>
+  <div class="card"><h3>The funnel · biggest movers since 9:15</h3>${funnelSvg(d.paths)}<div class="note">Each line is one of today's 100 biggest movers, from the open to now. The strongest 3 each way are named on the right.</div></div>
+  ${O?`<div class="card"><h3>F&O money flow · ${O.n} stocks with futures</h3>${Object.entries(OIM).map(([k,[m]])=>`<div class="row" style="padding:3px 0"><span>${oiTag({label:k,oi_chg:""}).replace(/ OI %/,"")} <span class="note">${esc(m)}</span></span><b class="num">${O.counts[k]||0}</b></div>`).join("")}
+   <div class="note" style="margin-top:6px">From each stock's near-month future: price and open interest (OI) against yesterday. Not yet tested on past data.</div></div>`:""}
+  <h3 class="sec">Top 3 bullish</h3>${T.bull.length?T.bull.map(topCard).join(""):'<div class="card note">No stock has a clear one-way move up yet.</div>'}
+  <h3 class="sec">Top 3 bearish</h3>${T.bear.length?T.bear.map(topCard).join(""):'<div class="card note">No stock has a clear one-way move down yet.</div>'}
+  <div class="note" style="margin:-4px 4px 12px">Chosen by strength (one clear direction since the open vs the usual daily move). The year test of trading the #1 at 9:45 made money (that's the Board pick in Live); the zones and targets here are guides and haven't been tested on their own.</div>
+  <div class="card"><h3>Sector flow</h3>${flowSvg(d.flow)}<div class="note">Average % change of each sector through the day: the 3 strongest and 3 weakest.</div></div>
+  ${boardCard(d)}`}
+function marketRefresh(){if(S.tab!=="market"||$("#sheet").classList.contains("open"))return;const y=window.scrollY;$("#view").innerHTML=marketTab();window.scrollTo(0,y)}
+setInterval(async()=>{if(S.tab==="market"&&document.visibilityState==="visible"&&marketHours()){await pollLive();marketRefresh()}},20000);
+
 // ---------------------------------------------------------------- events
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
-  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices()}
+  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices();if(S.tab==="market")pollLive().then(marketRefresh)}
   else if(t.dataset.refresh!==undefined){t.classList.add("spin");store("tab",S.tab);store("scroll",String(window.scrollY));
     try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update()}catch(err){}location.reload()}
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
@@ -847,6 +907,7 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
   else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());idb("put",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Saved. Live prices are on. You won't need to paste it again.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
     else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}idb("del");LT.idb=null;LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
+  else if(t.dataset.mtt){const[sy,sd,sl,tg]=t.dataset.mtt.split("|");W.ticket={symbol:sy+".NS",side:sd,type:"market",qty:"",sl,tgt:tg,amount:10000,from:"Market · top 3 card"};W.err=null;simSave();S.tab="wallet";view();simRefresh(true)}
   else if(t.dataset.tsym){W.ticket={symbol:t.dataset.tsym+".NS",side:"buy",type:"market",qty:"",amount:10000,from:"Market board"};W.err=null;simSave();S.tab="wallet";view();simRefresh(true)}
   else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
   else if(t.dataset.tside){readTicket();W.ticket.side=t.dataset.tside;W.err=null;simSave();$("#view").innerHTML=simTab()}
@@ -887,7 +948,7 @@ window.addEventListener("popstate",()=>{if($("#sheet").classList.contains("open"
 async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
 async function boot(){
-  {const t0=store("tab");if(t0&&({live:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
+  {const t0=store("tab");if(t0&&({live:1,market:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
   [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};

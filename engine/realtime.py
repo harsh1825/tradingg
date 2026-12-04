@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import config, intraday as I, market
+from . import config, fno, intraday as I, market
 
 UP = os.environ.get("UPSTOX_TOKEN", "").strip()
 POLL = 5            # seconds between price updates
@@ -57,7 +57,118 @@ def strength(o, h, l, c, avg_range):
     return 0.0
 
 
-def board(day, by_isin, info, sipstats, prev=None):
+def pivots(prev_bars):
+    if not prev_bars:
+        return None
+    H, Lo, C = max(b["h"] for b in prev_bars), min(b["l"] for b in prev_bars), prev_bars[-1]["c"]
+    P = (H + Lo + C) / 3
+    return {"P": P, "R1": 2 * P - Lo, "R2": P + (H - Lo), "S1": 2 * P - H, "S2": P - (H - Lo), "pdh": H, "pdl": Lo}
+
+
+def order_block(bars, bull):
+    """The order-block zone: the last opposite-colour 5-minute candle right before the day's strongest
+    3-candle push in the trend's direction (where the big buying or selling started)."""
+    if len(bars) < 4:
+        return None
+    best, k0 = 0, None
+    for k in range(len(bars) - 2):
+        mv = (bars[k + 2]["c"] - bars[k]["o"]) if bull else (bars[k]["o"] - bars[k + 2]["c"])
+        if mv > best:
+            best, k0 = mv, k
+    if k0 is None:
+        return None
+    ob = None
+    for j in range(k0, max(-1, k0 - 6), -1):
+        b = bars[j]
+        if (b["c"] < b["o"]) if bull else (b["c"] > b["o"]):
+            ob = b
+            break
+    ob = ob or bars[k0]
+    return {"lo": round(ob["l"], 2), "hi": round(ob["h"], 2), "t": I.clock(ob["t"]).strftime("%H:%M")}
+
+
+def card(s, x, sc, bars, prev_bars, info, oi, atr=None):
+    bull = sc > 0
+    lp = x["c"]
+    ob = order_block(bars, bull)
+    pv = pivots(prev_bars)
+    if not ob or not pv:
+        return None
+    floor = 0.25 * atr if atr else lp * 0.004            # never a stop closer than a quarter of a normal day
+    stop = ob["lo"] - 0.05 if bull else ob["hi"] + 0.05
+    stop = I.tick(min(stop, lp - floor) if bull else max(stop, lp + floor))
+    risk = (lp - stop) if bull else (stop - lp)
+    if risk <= 0:
+        return None
+    levels = sorted([pv["R1"], pv["R2"], pv["pdh"], x["h"] + (x["h"] - x["l"]) * 0.5]) if bull else \
+        sorted([pv["S1"], pv["S2"], pv["pdl"], x["l"] - (x["h"] - x["l"]) * 0.5], reverse=True)
+    ahead = [v for v in levels if ((v - lp) if bull else (lp - v)) >= risk]      # at least 1x the risk away
+    t1 = ahead[0] if ahead else (lp + 2 * risk if bull else lp - 2 * risk)
+    t2 = ahead[1] if len(ahead) > 1 else (t1 + risk if bull else t1 - risk)
+    nfo = info.get(s) or {}
+    return {"s": s[:-3], "name": nfo.get("name", s[:-3]), "sector": nfo.get("industry", ""), "side": "buy" if bull else "sell",
+            "score": sc, "ltp": round(lp, 2), "chg": round(100 * (lp / x["pc"] - 1), 2) if x.get("pc") else None,
+            "zone": ob, "S1": round(pv["S1"], 2), "R1": round(pv["R1"], 2), "R2": round(pv["R2"], 2),
+            "stop": stop, "t1": round(t1, 2), "t2": round(t2, 2), "risk_pct": round(100 * risk / lp, 2),
+            "rr": round(abs(t1 - lp) / risk, 2), "oi": oi,
+            "chart": [round(b["c"], 2) for b in bars], "open": round(x["o"], 2)}
+
+
+def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every=300):
+    """Market screen data: depth histogram, sector flow through the day, stock paths for the funnel,
+    and the top 3 up / down cards with levels."""
+    rows = []
+    for isin, x in day.items():
+        s = by_isin.get(isin)
+        pc = x.get("pc") or ((prev or {}).get(s) or [{}])[-1].get("c")
+        if not s or not pc or not x.get("c"):
+            continue
+        x = dict(x, pc=pc)
+        st = (sipstats or {}).get(s) or {}
+        sc = strength(x["o"], x["h"], x["l"], x["c"], st.get("avg_range"))
+        rows.append((s, x, 100 * (x["c"] / pc - 1), sc))
+    edges = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]
+    hist = [0] * (len(edges) + 1)
+    for _, _, chg, _ in rows:
+        i = sum(1 for e in edges if chg >= e)
+        hist[i] += 1
+    up = sum(1 for r in rows if r[2] > 0)
+    doc["depth"] = {"edges": edges, "counts": hist, "up": up, "down": len(rows) - up, "n": len(rows)}
+    now = time.time()
+    fl = doc.setdefault("flow", {"t": [], "s": {}})
+    if not fl["t"] or now - fl.get("last", 0) >= flow_every:
+        sect = {}
+        for s, x, chg, _ in rows:
+            sect.setdefault((info.get(s) or {}).get("industry") or "Other", []).append(chg)
+        fl["t"].append(I.clock(now).strftime("%H:%M"))
+        for name, v in sect.items():
+            if len(v) >= 3:
+                fl["s"].setdefault(name, [None] * (len(fl["t"]) - 1)).append(round(sum(v) / len(v), 2))
+        for name, v in fl["s"].items():
+            while len(v) < len(fl["t"]):
+                v.append(None)
+        fl["last"] = now
+        # funnel: the 50 biggest risers and fallers, each as its % move from the open, candle by candle
+        pick = sorted(rows, key=lambda r: -r[2])[:50] + sorted(rows, key=lambda r: r[2])[:50]
+        doc["paths"] = [{"s": s[:-3], "p": [round(100 * (b["c"] / x["o"] - 1), 2) for b in (bars5.get(s) or [])]}
+                        for s, x, chg, _ in pick if bars5.get(s)]
+    top = {"bull": [], "bear": []}
+    for side, want in (("bull", 1), ("bear", -1)):
+        for s, x, chg, sc in sorted([r for r in rows if r[3] * want > 0], key=lambda r: -abs(r[3])):
+            c = card(s, x, sc, bars5.get(s) or [], (prev or {}).get(s), info, (oi or {}).get(s), ((sipstats or {}).get(s) or {}).get("atr"))
+            if c:
+                top[side].append(c)
+            if len(top[side]) >= 3:
+                break
+    doc["top"] = top
+    if oi:
+        cnt = {}
+        for v in oi.values():
+            cnt[v["label"]] = cnt.get(v["label"], 0) + 1
+        doc["oi_summary"] = {"counts": cnt, "n": len(oi)}
+
+
+def board(day, by_isin, info, sipstats, prev=None, oi=None):
     rows, sect = [], {}
     for isin, x in day.items():
         s = by_isin.get(isin)
@@ -73,7 +184,7 @@ def board(day, by_isin, info, sipstats, prev=None):
         g["bear"] += sc < 0
         pc = x.get("pc") or ((prev or {}).get(s) or [{}])[-1].get("c")
         chg = round(100 * (x["c"] / pc - 1), 2) if pc else None
-        rows.append({"s": s[:-3], "score": sc, "chg": chg, "ltp": x["c"]})
+        rows.append({"s": s[:-3], "score": sc, "chg": chg, "ltp": x["c"], "oi": ((oi or {}).get(s) or {}).get("label")})
     bull = sorted([r for r in rows if r["score"] > 0], key=lambda r: -r["score"])[:10]
     bear = sorted([r for r in rows if r["score"] < 0], key=lambda r: r["score"])[:10]
     secs = sorted([dict(g, avg=round(g["sum"] / g["n"], 2)) for g in sect.values() if g["n"] >= 3], key=lambda g: -g["avg"])
@@ -255,6 +366,11 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     last_write = 0
     changed = True
     last_board = 0
+    try:
+        fut = fno.prev_day(fno.futures(today, L.log), today, L.log)
+    except Exception as e:  # noqa: BLE001 - open interest is extra
+        L.log("F&O open interest off today: %s" % e)
+        fut = {}
     board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool(doc.get("board_pick"))
     doc.update(mode="real-time", poll_seconds=POLL)
     while True:
@@ -275,7 +391,10 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             board_done = True
         if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
             try:
-                doc["board"] = board(batch_day(keys), by_isin, info, sipstats, prev)
+                dd = batch_day(keys)
+                oi = fno.live(fut, UP) if fut else {}
+                doc["board"] = board(dd, by_isin, info, sipstats, prev, oi)
+                market_extras(doc, dd, by_isin, info, sipstats, prev, bars5, oi)
                 changed = True
             except Exception as e:  # noqa: BLE001 - the board is extra
                 L.log("Market board failed: %s" % e)
