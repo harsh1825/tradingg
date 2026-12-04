@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import signals as G
 from . import config, fno, intraday as I, market
 
 UP = os.environ.get("UPSTOX_TOKEN", "").strip()
@@ -137,6 +138,84 @@ def verdict(side, label):
     return {"v": "disagree", "say": "Futures disagree: " + plain.get(label, label) + " (" + label + ")"}
 
 
+# ---------------------------------------------------------------- live signals (engine/signals.py)
+SIGX = {"nifty": [], "t": 0, "ctx": {}}
+SHOW = ["stronger than Nifty (from yesterday's close)", "sector moving the same way", "above VWAP (below for shorts)",
+        "beyond the busiest price", "buyers' share 53%+ (sellers' for shorts)", "room to the next level 0.5 ATR+"]
+
+
+def refresh_nifty(L, today, force=False):
+    if force or time.time() - SIGX["t"] >= 120:
+        try:
+            cut = time.time() - I.STEP
+            got = [b for b in L.fetch_nifty_today(today) if b["t"] <= cut]
+            if got:
+                SIGX["nifty"] = got
+        except Exception as e:  # noqa: BLE001
+            L.log("Nifty bars failed: %s" % e)
+        SIGX["t"] = time.time()
+
+
+def market_ctx(day, by_isin, info, sipstats):
+    """Breadth, sector averages and ranks, Nifty's one-way strength, India VIX, right now."""
+    mk = (sipstats or {}).get("_market") or {}
+    up = n = 0
+    sec = {}
+    for isin, x in (day or {}).items():
+        s = by_isin.get(isin)
+        if not s or not x.get("c") or not x.get("o"):
+            continue
+        if x.get("pc"):
+            n += 1
+            up += x["c"] > x["pc"]
+        sec.setdefault((info.get(s) or {}).get("industry") or "Other", []).append((x["c"] / x["o"] - 1) * 100)
+    avg = {k: sum(v) / len(v) for k, v in sec.items() if len(v) >= 2}
+    order = sorted(avg, key=lambda k: -avg[k])
+    SIGX["ctx"] = {"breadth": up / n if n else 0.5, "sector_avg": avg, "rank_buy": {k: i + 1 for i, k in enumerate(order)},
+                   "rank_sell": {k: i + 1 for i, k in enumerate(reversed(order))},
+                   "n_strength": G.strength_of(SIGX["nifty"], mk.get("n_avg_rng")), "vix": mk.get("vix")}
+    return SIGX["ctx"]
+
+
+def ctx_for(s, side, info):
+    c = SIGX["ctx"] or {}
+    sec = (info.get(s) or {}).get("industry") or "Other"
+    return {"sector": sec, "sector_pct": (c.get("sector_avg") or {}).get(sec, 0.0),
+            "sector_rank": (c.get("rank_buy" if side == "buy" else "rank_sell") or {}).get(sec),
+            "breadth": c.get("breadth", 0.5), "n_strength": c.get("n_strength", 0.0), "vix": c.get("vix")}
+
+
+def signals_for(s, side, bars, sipstats, info, kept=()):
+    """Every signal for a stock now, plus the checklist: the filters the year test kept first (tested), then
+    the others shown for information."""
+    st = (sipstats or {}).get(s) or {}
+    mk = (sipstats or {}).get("_market") or {}
+    if not bars or not st.get("hist") or not st.get("atr"):
+        return None
+    x = G.snapshot(bars, st["hist"], st["atr"], side, SIGX["nifty"] or None, mk.get("npc"), st.get("vbase"))
+    cx = ctx_for(s, side, info)
+    kept = list(kept or [])
+    names = kept + [nm for nm in SHOW if nm not in kept]
+    ck = [{"name": nm, "ok": ok, "tested": nm in kept} for nm, ok in G.checks(x, side, cx, names)]
+    keep = ("rs_pc", "vwap", "poc", "buy_share", "delta30", "rsi5", "rsi15", "room_atr", "rvol", "flow", "pct_pc")
+    out = {k: x.get(k) for k in keep}
+    out.update(sector=cx["sector"], sector_pct=round(cx["sector_pct"], 2), sector_rank=cx["sector_rank"], checks=ck,
+               agree=sum(1 for c in ck if c["ok"]), of=len(ck), time=I.clock(bars[-1]["t"] + I.STEP).strftime("%H:%M"))
+    return out, x, cx
+
+
+def passes_kept(s, side, bars, sipstats, info, method):
+    """True when the stock passes every filter the signal year test kept for this method (or none were kept)."""
+    kept = (((sipstats or {}).get("_market") or {}).get("filters") or {}).get(method) or []
+    if not kept:
+        return True, None
+    got = signals_for(s, side, bars, sipstats, info, kept)
+    if not got:
+        return False, None
+    sig, x, cx = got
+    return all(G.FILTERS[f](x, side, cx) for f in kept if f in G.FILTERS), sig
+
+
 def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every=300):
     """Market screen data: depth histogram, sector flow through the day, stock paths for the funnel,
     and the top 3 up / down cards with levels."""
@@ -181,18 +260,45 @@ def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every
         for s, x, chg, sc in sorted([r for r in rows if r[3] * want > 0], key=lambda r: -abs(r[3])):
             c = card(s, x, sc, bars5.get(s) or [], (prev or {}).get(s), info, (oi or {}).get(s), ((sipstats or {}).get(s) or {}).get("atr"))
             if c:
+                try:
+                    got = signals_for(s, c["side"], bars5.get(s) or [], sipstats, info)
+                    c["sig"] = got[0] if got else None
+                except Exception:  # noqa: BLE001
+                    c["sig"] = None
                 c["fut"] = verdict(c["side"], (c.get("oi") or {}).get("label"))
                 pool.append(c)
             if len(pool) >= 10:                       # the 10 strongest, then futures move them up or down
                 break
         pool.sort(key=lambda c: -abs(c["score"]) * FUT_WEIGHT[c["fut"]["v"]])
         top[side] = pool[:3]
+    try:
+        cx = SIGX["ctx"] or {}
+        doc["mood"] = G.mood(cx.get("breadth"), cx.get("n_strength"), (doc.get("oi_summary") or {}).get("counts"), cx.get("vix"))
+        doc["mood"]["vix"] = cx.get("vix")
+        doc["headline"] = headline(doc["mood"], cx)
+    except Exception:  # noqa: BLE001
+        pass
     doc["top"] = top
     if oi:
         cnt = {}
         for v in oi.values():
             cnt[v["label"]] = cnt.get(v["label"], 0) + 1
         doc["oi_summary"] = {"counts": cnt, "n": len(oi)}
+
+
+def headline(m, cx):
+    """One plain sentence about the market now."""
+    b = cx.get("breadth")
+    avg = cx.get("sector_avg") or {}
+    order = sorted(avg, key=lambda k: -avg[k])
+    words = {"Risk-off": "Sellers are in control", "Cautious": "The market is weak", "Neutral": "The market is mixed",
+             "Constructive": "The market is firm", "Risk-on": "Buyers are in control"}[m["label"]]
+    parts = [words]
+    if b is not None:
+        parts.append("%d%% of stocks are up" % round(b * 100))
+    if len(order) >= 2:
+        parts.append("strongest: %s (%+.1f%%), weakest: %s (%+.1f%%)" % (order[0], avg[order[0]], order[-1], avg[order[-1]]))
+    return ". ".join([parts[0], ", ".join(parts[1:])]) + "." if len(parts) > 1 else parts[0] + "."
 
 
 def board(day, by_isin, info, sipstats, prev=None, oi=None):
@@ -266,7 +372,27 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
         rows.append((rv, s, b0, st["atr"]))
     rows.sort(key=lambda r: -r[0])
     made = []
-    for rv, s, b0, atr in rows[:SIP["top"]]:
+    kept = (((sipstats or {}).get("_market") or {}).get("filters") or {}).get("sip2") or []
+    chosen, skipped = [], []
+    for row in rows:
+        side_ = "buy" if row[2]["c"] > row[2]["o"] else "sell"
+        ok, sig = True, None
+        try:
+            if kept:
+                ok, sig = passes_kept(row[1], side_, (bars5.get(row[1]) or [])[:2], sipstats, info, "sip2")
+            if sig is None:
+                got = signals_for(row[1], side_, (bars5.get(row[1]) or [])[:2], sipstats, info, kept)
+                sig = got[0] if got else None
+        except Exception as e:  # noqa: BLE001
+            L.log("Stocks in Play signals failed for %s: %s" % (row[1], e))
+            ok = not kept
+        if ok:
+            chosen.append(row + (sig,))
+        elif len(skipped) < 5:
+            skipped.append(row[1][:-3])
+        if len(chosen) >= SIP["top"]:
+            break
+    for rv, s, b0, atr, sig in chosen:
         side = "buy" if b0["c"] > b0["o"] else "sell"
         Lg = side == "buy"
         trig = I.tick(b0["h"] + 0.05 if Lg else b0["l"] - 0.05)
@@ -283,6 +409,12 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
              "rv": round(rv, 1), "strength": round(rv, 2), "signal_t": b0["t"], "signal_time": "09:20", "exit_by": "15:15",
              "alert_time": L.now_ist().strftime("%H:%M"), "alert_ts": int(time.time()), "volume_x": round(rv, 1),
              "qty": {str(a): I.qty_for(trig, a) for a in config.AMOUNTS}, "status": "waiting"}
+        if sig:
+            t["sig"] = sig
+        if kept:
+            t["filters"] = kept
+            if skipped:
+                t["skipped"] = skipped
         doc["trades"].append(t)
         made.append(t)
         L.log("STOCKS IN PLAY: %s %s trigger %.2f stop %.2f (RV %.1f)" % (side.upper(), s, trig, t["stop"], rv))
@@ -294,7 +426,7 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
 BOARD = {"at": datetime.time(9, 45), "until": datetime.time(9, 52), "top": 1, "k_atr": 0.35}   # passed the year test
 
 
-def board_pick(doc, day, by_isin, info, sipstats, L, at=None):
+def board_pick(doc, day, by_isin, info, sipstats, L, at=None, bars5=None):
     """Board pick: at 9:45 the single strongest stock on the market board (biggest one-directional move from
     the open against its usual daily range): buy if up, short if down, stop 0.35x its daily range, out at 3:15."""
     rows = []
@@ -308,7 +440,28 @@ def board_pick(doc, day, by_isin, info, sipstats, L, at=None):
             rows.append((abs(sc), sc, s, x, st))
     rows.sort(key=lambda r: -r[0])
     made = []
-    for _, sc, s, x, st in rows[:BOARD["top"]]:
+    kept = (((sipstats or {}).get("_market") or {}).get("filters") or {}).get("board1") or []
+    chosen, skipped = [], []
+    for row in rows:
+        side_ = "buy" if row[1] > 0 else "sell"
+        ok, sig = True, None
+        if bars5 is not None:
+            try:
+                if kept:
+                    ok, sig = passes_kept(row[2], side_, bars5.get(row[2]) or [], sipstats, info, "board1")
+                if sig is None:
+                    got = signals_for(row[2], side_, bars5.get(row[2]) or [], sipstats, info, kept)
+                    sig = got[0] if got else None
+            except Exception as e:  # noqa: BLE001
+                L.log("Board pick signals failed for %s: %s" % (row[2], e))
+                ok = not kept
+        if ok:
+            chosen.append(row + (sig,))
+        elif len(skipped) < 5:
+            skipped.append(row[2][:-3])
+        if len(chosen) >= BOARD["top"]:
+            break
+    for _, sc, s, x, st, sig in chosen:
         side = "buy" if sc > 0 else "sell"
         Lg = side == "buy"
         lp = x["c"]
@@ -327,6 +480,12 @@ def board_pick(doc, day, by_isin, info, sipstats, L, at=None):
              "alert_ts": int(now), "qty": {str(a): I.qty_for(lp, a) for a in config.AMOUNTS}, "status": "open", "entry": round(lp, 2),
              "entry_ts": int(now) - (60 if at else 0), "entry_time": I.clock(now).strftime("%H:%M"), "deadline_ts": int(flat), "exit_by": "15:15",
              "now": round(lp, 2), "R": 0.0}
+        if sig:
+            t["sig"] = sig
+        if kept:
+            t["filters"] = kept
+            if skipped:
+                t["skipped"] = skipped
         if at:
             t["late"] = ("The finder started late today (%s), so this pick was rebuilt from the 9:45 prices. The entry is the 9:45 price: "
                          "check the price now before you enter." % L.now_ist().strftime("%H:%M"))
@@ -353,7 +512,17 @@ def board_late(doc, bars5, syms, by_isin, info, sipstats, prm, L, today):
             day[isin[s]] = {"o": b[0]["o"], "h": max(x["h"] for x in b), "l": min(x["l"] for x in b), "c": b[-1]["c"]}
     if len(day) < 0.8 * len(syms):
         return []
-    made = board_pick(doc, day, by_isin, info, sipstats, L, at=at)
+    nb = SIGX["nifty"]
+    SIGX["nifty"] = [b for b in nb if b["t"] < at]
+    cut = {s: [b for b in bars5.get(s) or [] if b["t"] < at] for s in syms}
+    try:
+        def _pc(isin_):
+            h = ((sipstats or {}).get(by_isin.get(isin_)) or {}).get("hist") or []
+            return h[-1][-1]["c"] if h else None
+        market_ctx({isin_: dict(x, pc=_pc(isin_)) for isin_, x in day.items()}, by_isin, info, sipstats)
+        made = board_pick(doc, day, by_isin, info, sipstats, L, at=at, bars5=cut)
+    finally:
+        SIGX["nifty"] = nb
     for t in made:
         for b in bars5.get(t["symbol"]) or []:
             if b["t"] >= at and t["status"] == "open":
@@ -401,7 +570,14 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             cutoff = time.time() - I.STEP
             bars5[s] = [b for b in (sess or {}).get(today, []) if b["t"] <= cutoff] if sess else []
     sip_done = any(t.get("setup") == "stocks_in_play" for t in doc["trades"])
-    if not sip_done and L.now_ist().time() >= datetime.time(9, 20) and sipstats:
+    sip_kept = bool((((sipstats or {}).get("_market") or {}).get("filters") or {}).get("sip2"))
+    sip_at = datetime.time(9, 25, 30) if sip_kept else datetime.time(9, 20)
+    if not sip_done and L.now_ist().time() >= sip_at and sipstats:
+        refresh_nifty(L, today, force=True)
+        try:
+            market_ctx(batch_day(["NSE_EQ|" + market.ISIN[s] for s in syms]), by_isin, info, sipstats)
+        except Exception:  # noqa: BLE001
+            pass
         sip_pick(doc, syms, bars5, sipstats, info, L)
         sip_done = True
     mins = {s: {} for s in syms}
@@ -439,9 +615,14 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             break
         t0 = time.time()
         nt = L.now_ist().time()
-        if not board_done and BOARD["at"] <= nt < BOARD["until"] and sipstats:
+        bar940 = int(datetime.datetime.combine(today, datetime.time(9, 40), I.clock(time.time()).tzinfo).timestamp())
+        ready = any(b["t"] >= bar940 for s_ in syms[:50] for b in bars5.get(s_) or []) or nt >= datetime.time(9, 46, 30)
+        if not board_done and BOARD["at"] <= nt < BOARD["until"] and sipstats and ready:
             try:
-                board_pick(doc, batch_day(keys), by_isin, info, sipstats, L)
+                refresh_nifty(L, today, force=True)
+                ddb = batch_day(keys)
+                market_ctx(ddb, by_isin, info, sipstats)
+                board_pick(doc, ddb, by_isin, info, sipstats, L, bars5=bars5)
                 changed = True
             except Exception as e:  # noqa: BLE001
                 L.log("Board pick failed: %s" % e)
@@ -452,6 +633,8 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
         if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
             try:
                 dd = batch_day(keys)
+                refresh_nifty(L, today)
+                market_ctx(dd, by_isin, info, sipstats)
                 oi = fno.live(fut, UP) if fut else {}
                 doc["board"] = board(dd, by_isin, info, sipstats, prev, oi)
                 market_extras(doc, dd, by_isin, info, sipstats, prev, bars5, oi)
@@ -505,7 +688,12 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
                     continue
                 bars5[s].append(b)
                 cands += L.candidates(doc, s, bars5[s], prev.get(s), prm)
-            if not sip_done and sipstats and I.clock(w).time() == datetime.time(9, 15):
+            if not sip_done and sipstats and I.clock(w).time() == (datetime.time(9, 20) if sip_kept else datetime.time(9, 15)):
+                refresh_nifty(L, today, force=True)
+                try:
+                    market_ctx(batch_day(keys), by_isin, info, sipstats)
+                except Exception:  # noqa: BLE001
+                    pass
                 sip_pick(doc, syms, bars5, sipstats, info, L)
                 sip_done = changed = True
             new = L.take(doc, cands, info, prm, live_price=last)

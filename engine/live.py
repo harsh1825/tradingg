@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import signals
 from . import config, day as D, intraday as I, market
 from .skills import entry
 
@@ -254,9 +255,53 @@ def sip_stats(syms, cache, today):
         if len(firsts) < 10:
             continue
         out[s] = {"avg_first_vol": sum(firsts) / len(firsts), "atr": siptest.daily_atr([sess[d] for d in days]),
-                  "avg_range": sum(rng35) / len(rng35)}
-    log("Stocks in Play: stats for %d stocks" % len(out))
+                  "avg_range": sum(rng35) / len(rng35),
+                  "hist": [sess[d] for d in days[-4:]],                 # for the signals: RSI warm-up, yesterday's levels
+                  "vbase": signals.vol_base([sess[d] for d in days[-14:]])}
+    out["_market"] = market_base(cache, today)
+    log("Stocks in Play: stats for %d stocks; market %s" % (len(out) - 1, {k: v for k, v in out["_market"].items() if k != "filters"}))
     return out
+
+
+def market_base(cache, today):
+    """Nifty's previous close and usual daily range, India VIX's last close, and the filters the signal year
+    test kept (data/signaltest.json), for the live signals."""
+    out = {"npc": None, "n_avg_rng": None, "vix": None, "filters": {}}
+    try:
+        ns = D.sessions_of(cache[config.NIFTY], config.NIFTY)[1]
+        nd = [d for d in sorted(ns) if d < today]
+        out["npc"] = ns[nd[-1]][-1]["c"]
+        r = [max(b["h"] for b in ns[d]) - min(b["l"] for b in ns[d]) for d in nd[-35:]]
+        out["n_avg_rng"] = sum(r) / len(r)
+    except Exception as e:  # noqa: BLE001
+        log("Nifty history not available: %s" % e)
+    try:
+        txt = market.fetch_upstox(config.VIX, "15d", "1d")[0]
+        from .run import daily_sessions
+        vs = daily_sessions(txt)
+        vd = [d for d in sorted(vs) if d < today]
+        out["vix"] = vs[vd[-1]][0]["c"] if vd else None
+    except Exception as e:  # noqa: BLE001
+        log("India VIX not available: %s" % e)
+    try:
+        st = json.load(open(os.path.join(os.path.dirname(TEST), "signaltest.json")))
+        for m in ("board1", "sip2"):
+            v = (st.get("methods", {}).get(m) or {}).get("chosen_on_first_half") or {}
+            if v.get("kept"):
+                out["filters"][m] = v["filters"]
+        out["signaltest"] = {"to": st.get("to"), "days": st.get("days")}
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def fetch_nifty_today(today):
+    """Nifty 50's 5-minute bars today so far (public candles)."""
+    k = urllib.parse.quote(market.INDEX_KEYS[config.NIFTY], safe="")
+    got, err = market._upstox_get("/intraday/%s/minutes/5" % k, tries=2)
+    if not got:
+        return []
+    return D.sessions_of(market.to_chart(config.NIFTY, got, "5m"), config.NIFTY)[1].get(today, [])
 
 
 def run(a):

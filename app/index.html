@@ -531,6 +531,12 @@ function liveRefresh(){const v=$("#view"),y=window.scrollY;v.innerHTML=liveTab()
 const SETUP_TAG=t=>t.tested?'<span class="tag ok">tested</span> ':'<span class="tag">unproven</span> ';
 const LSTAT={pending:["waiting for the next 5-min bar","tag"],waiting:["stop order waiting","tag ok"],open:["OPEN","tag ok"],closed:["",""],skipped:["skipped","tag"]};
 let LIVE_FRESH=t=>true;
+const SIGSHORT={"stronger than Nifty (from yesterday's close)":"stronger than Nifty","sector moving the same way":"sector with it","above VWAP (below for shorts)":"VWAP","beyond the busiest price":"busiest price","buyers' share 53%+ (sellers' for shorts)":"buyers in control","room to the next level 0.5 ATR+":"room to run","breadth with the trade":"market breadth with it","sector in the top 5 for this side":"sector top 5","India VIX under 20":"VIX under 20","India VIX under 16":"VIX under 16","gap the same way":"gapped the same way"};
+function sigChips(sig,side){if(!sig||!sig.checks)return"";const sell=side==="sell";
+  const nm=c=>{let s=SIGSHORT[c.name]||c.name;if(sell)s=s.replace("buyers in control","sellers in control").replace("stronger than Nifty","weaker than Nifty");return s};
+  const tested=sig.checks.filter(c=>c.tested),info=sig.checks.filter(c=>!c.tested);
+  return `<div style="margin:8px 0 2px">${tested.length?`<div class="note" style="margin-bottom:4px">Year-tested filters (chosen with these):</div>${tested.map(c=>`<span class="tag ${c.ok?"ok":"warn"}" style="margin:0 4px 4px 0">${c.ok?"✓":"✗"} ${esc(nm(c))}</span>`).join("")}`:""}
+   ${info.length?`<div class="note" style="margin:4px 0">Other checks at ${esc(sig.time||"")} (not tested, for information): ${info.filter(c=>c.ok).length}/${info.length}</div>${info.map(c=>`<span class="tag" style="margin:0 4px 4px 0;opacity:${c.ok?1:.55}">${c.ok?"✓":"·"} ${esc(nm(c))}</span>`).join("")}`:""}</div>`}
 function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="buy",q=(t.qty||{})[a],sip=t.setup==="stocks_in_play";
   const st=LSTAT[t.status]||["",""];
   const res=t.status==="closed"?`<span class="tag ${m&&m.net>0?"ok":"warn"}">${m&&m.net>0?"RIGHT":"WRONG"} · ${esc(t.reason)}</span>`:`<span class="${st[1]}">${st[0]}</span>`;
@@ -543,7 +549,7 @@ function liveCard(t){const a=String(S.amount),m=(t.money||{})[a],L_=t.side==="bu
    <tr><td>Stoploss</td><td class="neg">₹${t.stop}</td></tr><tr><td>Target</td><td class="pos">${t.target!=null?"₹"+t.target:"none: hold to 3:15"}</td></tr>
    <tr><td>Exit by</td><td>${esc(t.exit_by)}</td></tr>${t.entry!=null?`<tr><td>Dummy entry</td><td>₹${t.entry} at ${esc(t.entry_time||"")}</td></tr>`:""}
    ${t.status==="open"?`<tr><td>Price now</td><td>₹${LT.p[t.symbol]&&LT.on?LT.p[t.symbol]+' <span class="pos">●</span>':t.now} (${t.R>0?"+":""}${t.R}R)</td></tr>`:""}${t.exit!=null?`<tr><td>Exit</td><td>₹${t.exit} at ${esc(t.exit_time||"")}</td></tr>`:""}
-   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}${t.late?`<div class="note" style="margin-top:6px;color:#ffb020">⏰ ${esc(t.late)}</div>`:""}
+   <tr><td>Qty for ${inr(S.amount)}</td><td>${q??"–"}</td></tr></table>${t.tested?sigChips(t.sig,t.side):""}${t.skipped&&t.skipped.length?`<div class="note">Stronger stocks skipped by the filters: ${t.skipped.map(esc).join(", ")}</div>`:""}${t.why_skipped?`<div class="note" style="margin-top:6px">${esc(t.why_skipped)}</div>`:""}${t.late?`<div class="note" style="margin-top:6px;color:#ffb020">⏰ ${esc(t.late)}</div>`:""}
    ${can?`<button class="btn primary" style="width:100%;margin-top:10px" data-tt="${esc(t.id)}">Trade this in the simulator</button>`:""}</div>`}
 function liveDetail(t){const L_=t.side==="buy",q=(t.qty||{})[String(S.amount)];
   return `<div class="grab" data-close></div><div>${side(t.side)} <b style="font-size:20px">${esc(sym(t.symbol))}</b><div class="note">${esc(t.name)}${t.industry?" · "+esc(t.industry):""}</div></div>
@@ -601,13 +607,16 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   LIVE_FRESH=fresh;
   const T=(d.totals||{})[a]||{},tr=d.trades||[],sipT=tr.filter(t=>t.tested),now_=tr.filter(t=>!t.tested&&fresh(t)),act=tr.filter(t=>!t.tested&&(t.status==="pending"||t.status==="open")&&!fresh(t)),done=tr.filter(t=>!t.tested&&t.status==="closed"),skip=tr.filter(t=>t.status==="skipped");
   const mins=istNow().getHours()*60+istNow().getMinutes(),bp=sipT.filter(t=>t.setup==="board_pick"),sp=sipT.filter(t=>t.setup==="stocks_in_play");
-  const sipHead=`<h3 class="sec">Tested picks · passed the year test</h3>
+  const SG=S.sigt&&S.sigt.methods,sgB=SG&&SG.board1,sgS=SG&&SG.sip2,kB=sgB&&sgB.chosen_on_first_half,kS=sgS&&sgS.chosen_on_first_half;
+  const sgLine=SG?`Latest year test (${esc(fmtDay(S.sigt.from))} – ${esc(fmtDay(S.sigt.to))}, ₹10k a trade, after Groww charges): Board pick ${kB&&kB.kept?`<b class="pos">${sgn(kB.full.net)}</b> with its filters (${sgn(sgB.base.net)} without)`:sgn(sgB.base.net)}, Stocks in Play ${kS&&kS.kept?`<b class="pos">${sgn(kS.full.net)}</b> with its filters (${sgn(sgS.base.net)} without)`:sgn(sgS.base.net)}. Filters were chosen on the first half of the year and checked on the second half they never saw. About 4 trades in 10 win; the winners run to 3:15, so some weeks are red.`
+    :"Year test at ₹10k a trade: Board pick +₹23,711, Stocks in Play +₹14,394, after charges. Both win only about 1 trade in 3; the winners run until 3:15. Practise them in the Simulator first.";
+  const sipHead=`<h3 class="sec">Trade these today · tested picks</h3>
    ${bp.length?bp.map(liveCard).join(""):`<div class="card note"><b>Board pick (9:45 AM):</b> ${isToday&&mins<9*60+46?"at 9:45 the single strongest stock on the market board appears here: buy if it's moving up, short if down, hold to 3:15.":(d.board_pick&&d.board_pick.missed?"not today: "+esc(d.board_pick.missed)+".":"no stock had a clear one-way move at 9:45 today.")}</div>`}
-   ${sp.length?sp.map(liveCard).join(""):`<div class="card note"><b>Stocks in Play (9:21 AM):</b> ${isToday&&mins<9*60+21?"the 2 most unusually active stocks appear here with a stop-order price to place before 9:25.":"no stock was unusual enough today (first 5 minutes at least 2.5× normal volume)."}</div>`}
-   <div class="note" style="margin:-4px 4px 10px">Year test at ₹10k a trade: Board pick +₹23,711, Stocks in Play +₹14,394, after charges. Both win only about 1 trade in 3; the winners run until 3:15. Practise them in the Simulator first.</div>`;
-  const enterNow=`<h3 class="sec">Enter now · ${now_.length} fresh</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh in the last 10 minutes. New trades can appear at every 5-minute close until 2:30 PM (next check ${esc(d.next_check==="live"?"at the next 5-minute close":d.next_check||"soon")}); this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
+   ${sp.length?sp.map(liveCard).join(""):`<div class="card note"><b>Stocks in Play (about 9:26 AM):</b> ${isToday&&mins<9*60+27?"the 2 most unusually active stocks that also pass their tested filters appear here, with a stop-order price to place right away.":"no stock was unusual enough today and also passed its filters (first 5 minutes at least 2.5× normal volume)."}</div>`}
+   <div class="note" style="margin:-4px 4px 10px">${sgLine}</div>`;
+  const enterNow=`<h3 class="sec">Other ideas · unproven · ${now_.length} fresh</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh in the last 10 minutes. New trades can appear at every 5-minute close until 2:30 PM (next check ${esc(d.next_check==="live"?"at the next 5-minute close":d.next_check||"soon")}); this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
    <div class="note" style="margin:-4px 4px 10px">Unproven setups: they lost money in the year test. ${tr.filter(t=>!t.tested&&t.status!=="skipped").length} so far today; older ones are further down.</div>`;
-  return head+warn+enterNow+sipHead+dayCard(d,T,tr,a)+plan+`
+  return head+sipHead+warn+enterNow+dayCard(d,T,tr,a)+plan+`
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
@@ -938,7 +947,7 @@ function futLine(c){const f=c.fut;if(!f)return"";const ic={agree:"✅",warn:"⚠
 function topCard(c,i){const up=c.side==="buy",px=lastPx(c.s+".NS")||c.ltp;
   return `<div class="card pick" style="border-color:${up?"rgba(34,224,122,.35)":"rgba(255,77,94,.35)"}"><div class="row"><div style="min-width:0"><span class="pill ${up?"buy":"sell"}">${up?"BULLISH":"BEARISH"}</span> <b style="font-size:17px">${i+1}. ${esc(c.s)}</b><div class="note">${esc(c.name)}${c.sector?" · "+esc(c.sector):""}</div></div>
    <div style="text-align:right;flex:none"><div class="num" style="font-weight:800">₹${px}</div><div class="num ${cls(c.chg)}">${c.chg==null?"":(c.chg>0?"+":"")+c.chg+"%"}</div></div></div>
-   ${futLine(c)}<div style="margin:4px 0"><span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
+   ${futLine(c)}${c.sig?sigChips(c.sig,c.side):""}<div style="margin:4px 0"><span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
    ${miniChart(c)}
    <div class="lv"><div><small>Stop</small><b class="neg">₹${c.stop}</b> <span class="note">${c.risk_pct}%</span></div><div><small>Reward : risk (T1)</small><b>${c.rr}</b></div>
    <div><small>Target 1</small><b class="pos">₹${c.t1}</b></div><div><small>Target 2</small><b class="pos">₹${c.t2}</b></div>
@@ -953,11 +962,21 @@ function flowSvg(F,w=340,h=160){if(!F||!F.t||F.t.length<2)return'<div class="not
    ${show.map((n,k)=>{const a=F.s[n];const pts=a.map((v,i)=>v==null?null:x(i)+","+y(v)).filter(Boolean).join(" ");const lv=lastv(n);
      return `<polyline points="${pts}" fill="none" stroke="${cols[k]}" stroke-width="1.8"/><text x="${w-110}" y="${Math.min(h-4,Math.max(10,y(lv)+3))}" style="fill:${cols[k]};font-size:9px">${esc(n.slice(0,16))} ${lv>0?"+":""}${lv}%</text>`}).join("")}
    <text x="6" y="${h-2}">${esc(F.t[0])}</text><text x="${w-114}" y="${h-2}" text-anchor="end">${esc(F.t[F.t.length-1])}</text></svg>`}
+function moodCard(d){const M=d.mood;if(!M)return"";const sc=M.score,ang=Math.PI*(1-sc/100),cx=110,cy=100,r=80,x=cx+r*Math.cos(ang),y=cy-r*Math.sin(ang);
+  const col=sc<35?"#ff4d5e":sc<45?"#ff8a5c":sc<=55?"#c9ccd6":sc<=65?"#7be3a4":"#22e07a";
+  const P=M.parts||{},W=M.weights||{},row=(k,lab)=>{const v=P[k]||0;return `<div class="row" style="margin:4px 0;gap:8px"><span class="note" style="width:118px">${lab} ${Math.round((W[k]||0)*100)}%</span><div style="flex:1;height:6px;background:var(--line);border-radius:3px;position:relative"><span style="position:absolute;top:0;height:6px;border-radius:3px;${v>=0?`left:50%;width:${v*50}%;background:#22e07a`:`right:50%;width:${-v*50}%;background:#ff4d5e`}"></span></div><span class="num note" style="width:40px;text-align:right">${v>0?"+":""}${v.toFixed(2)}</span></div>`};
+  return `<div class="card">${d.headline?`<div style="font-size:18px;font-weight:700;line-height:1.35;margin-bottom:10px">${esc(d.headline)}</div>`:""}
+   <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap"><svg viewBox="0 0 220 120" width="190" style="flex:none"><path d="M30 100 A80 80 0 0 1 190 100" fill="none" stroke="var(--line)" stroke-width="14" stroke-linecap="round"/>
+    <path d="M30 100 A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round"/>
+    <text x="110" y="92" text-anchor="middle" style="fill:var(--text);font-size:30px;font-weight:800">${sc}</text><text x="110" y="112" text-anchor="middle" style="fill:${col};font-size:13px;font-weight:700">${esc(M.label)}</text>
+    <text x="22" y="118" style="fill:var(--muted);font-size:9px">Risk-off</text><text x="198" y="118" text-anchor="end" style="fill:var(--muted);font-size:9px">Risk-on</text></svg>
+    <div style="flex:1;min-width:180px">${row("breadth","Breadth")}${row("nifty","Nifty one-way")}${row("futures","Futures build-up")}${row("vix","India VIX"+(M.vix?" "+(+M.vix).toFixed(1):""))}</div></div>
+   <div class="note" style="margin-top:6px">Market mood, 0 to 100. A summary of the market now, not a signal and not tested; the tested picks use breadth and sectors in their own way.</div></div>`}
 function marketTab(){const d=L.doc;if(!d){pollLive().then(()=>S.tab==="market"&&marketRefresh());return'<div class="empty">Loading the market…</div>'}
   const D=d.depth,T=d.top||{bull:[],bear:[]},B=d.board,O=d.oi_summary;
   if(!D)return`<div class="card note">The market screen fills in a minute after 9:15 AM on market days (it shows the last session after the close).</div>`+boardCard(d);
   const pu=Math.round(100*D.up/Math.max(1,D.n));
-  return `<div class="card"><div class="row"><h3 style="margin:0">Market depth · ${esc((B||{}).time||"")}</h3><span class="note">${D.n} stocks</span></div>
+  return moodCard(d)+`<div class="card"><div class="row"><h3 style="margin:0">Market depth · ${esc((B||{}).time||"")}</h3><span class="note">${D.n} stocks</span></div>
    <div class="split" style="height:14px;margin:10px 0 6px"><span style="width:${pu}%;background:var(--green)"></span><span style="width:${100-pu}%;background:var(--red)"></span></div>
    <div class="row"><b class="pos">${pu}% up (${D.up})</b><b class="neg">${100-pu}% down (${D.down})</b></div>
    ${depthSvg(D)}<div class="note">How many Nifty 500 stocks are up or down by each % since yesterday's close.</div>${O?`<div class="note" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><b>Futures today:</b> new buyers in ${(O.counts["Long build-up"]||0)} stocks, new short sellers in ${(O.counts["Short build-up"]||0)}${(O.counts["Short build-up"]||0)>1.5*(O.counts["Long build-up"]||0)?" · sellers are in control":(O.counts["Long build-up"]||0)>1.5*(O.counts["Short build-up"]||0)?" · buyers are in control":" · no clear side"}.</div>`:""}</div>
@@ -1036,7 +1055,7 @@ async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+
 async function boot(){if(syncOn())await Promise.race([cloudPull(),new Promise(r=>setTimeout(r,5000))]);
   {const t0=store("tab");if(t0&&({live:1,market:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
-  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json")]);
+  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest,S.sigt]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json"),safe("data/signaltest.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();

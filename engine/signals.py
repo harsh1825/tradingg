@@ -97,7 +97,7 @@ def room(c, side, lv, atr, today_hi=None, today_lo=None):
     return round(min(s * (v - c) for v in ahead) / atr, 2) if ahead and atr else 9.0
 
 
-def snapshot(bars, prev_sessions, atr, side, nifty=None, nifty_prev_close=None):
+def snapshot(bars, prev_sessions, atr, side, nifty=None, nifty_prev_close=None, vbase=None):
     """Every signal for one stock at the close of bars[-1].
     bars: today's 5-minute bars so far; prev_sessions: earlier sessions (oldest first, at least 1);
     nifty: Nifty 50's 5-minute bars today up to the same time (optional)."""
@@ -110,8 +110,11 @@ def snapshot(bars, prev_sessions, atr, side, nifty=None, nifty_prev_close=None):
     closes = [b["c"] for p in prev_sessions[-2:] for b in p] + [b["c"] for b in bars]
     c15 = [b["c"] for p in prev_sessions[-4:] for b in resample(p, 3)] + [b["c"] for b in resample(bars, 3)]
     n = len(bars)
-    past = [sum(b["v"] for b in p[:n]) for p in prev_sessions[-14:] if len(p) >= n]
-    avg_v = sum(past) / len(past) if past else 0
+    if vbase:                                    # live: average volume of the first n bars, worked out once a day
+        avg_v = vbase[n - 1] if n - 1 < len(vbase) else 0
+    else:
+        past = [sum(b["v"] for b in p[:n]) for p in prev_sessions[-14:] if len(p) >= n]
+        avg_v = sum(past) / len(past) if past else 0
     out = {
         "pct_o": round((c / o - 1) * 100, 3), "pct_pc": round((c / pc - 1) * 100, 3), "gap": round((o / pc - 1) * 100, 3),
         "vwap": round(vw, 2), "vwap_atr": round((c - vw) / atr, 3) if atr else 0,
@@ -191,3 +194,44 @@ def checks(x, side, ctx, names):
             except Exception:  # noqa: BLE001
                 pass
     return out
+
+
+def vol_base(prev_sessions):
+    """Average cumulative volume after 1, 2, ... bars over the last 14 sessions (for live relative volume)."""
+    ps = [p for p in prev_sessions[-14:] if len(p) >= 60]
+    if not ps:
+        return []
+    n = min(len(p) for p in ps)
+    out, run = [], [0.0] * len(ps)
+    for i in range(n):
+        for j, p in enumerate(ps):
+            run[j] += p[i]["v"]
+        out.append(sum(run) / len(ps))
+    return out
+
+
+def strength_of(bars, avg_rng):
+    """The board's one-sided strength for any bars (also Nifty's)."""
+    if not bars or not avg_rng:
+        return 0.0
+    o, c = bars[0]["o"], bars[-1]["c"]
+    h, l = max(b["h"] for b in bars), min(b["l"] for b in bars)
+    return (c - o) / avg_rng if (h - o > 2 * (o - l) or o - l > 2 * (h - o)) else 0.0
+
+
+def mood(breadth, n_strength, fut_counts, vix):
+    """A 0-100 market mood (display only, not tested): breadth 35%, Nifty's one-way move 25%,
+    futures build-up 25%, India VIX 15%. 50 = neutral."""
+    parts = {}
+    parts["breadth"] = max(-1.0, min(1.0, (breadth - 0.5) * 2.5)) if breadth is not None else 0.0
+    parts["nifty"] = max(-1.0, min(1.0, (n_strength or 0) / 1.0))
+    fc = fut_counts or {}
+    tot = sum(fc.values())
+    parts["futures"] = ((fc.get("Long build-up", 0) + fc.get("Short covering", 0) - fc.get("Short build-up", 0)
+                         - fc.get("Long unwinding", 0)) / tot) if tot else 0.0
+    parts["vix"] = max(-1.0, min(1.0, (16 - vix) / 6)) if vix else 0.0
+    w = {"breadth": 0.35, "nifty": 0.25, "futures": 0.25, "vix": 0.15}
+    score = round(50 + 50 * sum(parts[k] * w[k] for k in w))
+    label = ("Risk-off" if score < 35 else "Cautious" if score < 45 else "Neutral" if score <= 55 else
+             "Constructive" if score <= 65 else "Risk-on")
+    return {"score": score, "label": label, "parts": {k: round(v, 2) for k, v in parts.items()}, "weights": w}
