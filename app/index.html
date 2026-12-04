@@ -203,7 +203,7 @@ const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6
  ["wallet","Simulator",'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'],
  ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
  ["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>']];
-const MORE=[["token","Live prices (Upstox token)"],["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
+const MORE=[["token","Live prices (Upstox token)"],["sync","Wallet sync (phone ↔ computer)"],["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
@@ -688,7 +688,76 @@ const SIM_START=100000,SQ_OFF="15:15",SIM_KEY="tg_sim_v1";
 function simLoad(){try{const x=JSON.parse(localStorage.getItem(SIM_KEY));if(x&&x.start)return x}catch(e){}
   return{start:SIM_START,created:todayIST(),orders:[],pos:[],closed:[],seq:1,ticket:null}}
 let W=simLoad();
-function simSave(){try{localStorage.setItem(SIM_KEY,JSON.stringify(W))}catch(e){}}
+function simSave(){const c=coreStr(W);if(c!==CS.last&&(CS.ready||!syncOn())){W.saved=Date.now();CS.last=c;cloudPush()}try{localStorage.setItem(SIM_KEY,JSON.stringify(W))}catch(e){}}
+// ---------------------------------------------------------------- wallet sync: a private GitHub gist shared by your devices
+const CS={ready:false,id:null,etag:null,last:null,at:null,err:null,busy:false,timer:null,choice:null,msg:null};
+const CORE=["start","created","orders","pos","closed","seq"],GIST_FILE="tradingg-wallet.json",GIST_DESC="Tradingg simulator wallet (synced between your devices)";
+function coreOf(w){const o={};CORE.forEach(k=>o[k]=w[k]);return o}
+function coreStr(w){return JSON.stringify(coreOf(w))}
+CS.last=coreStr(W);
+function ghTok(){return store("ghsync")||""}
+function syncOn(){return !!(ghTok()&&store("gist"))}
+function devName(){return /iPhone|iPad|Android|Mobi/i.test(navigator.userAgent)?"phone":"computer"}
+function gh(path,opt={}){return fetch("https://api.github.com"+path,{...opt,cache:"no-store",headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+ghTok(),...(opt.headers||{})}})}
+function walletSum(w){const n=(w.closed||[]).length,pl=(w.closed||[]).reduce((a,p)=>a+(p.net||0),0);return `${n} closed trade${n===1?"":"s"}${(w.pos||[]).length?`, ${(w.pos||[]).length} open`:""}, ${pl>=0?"+":"−"}${inr(Math.abs(pl))}`}
+function busyWallet(w){return !!((w.closed||[]).length||(w.pos||[]).length||(w.orders||[]).length)}
+function cloudPush(){if(!ghTok()||!store("gist"))return;clearTimeout(CS.timer);CS.timer=setTimeout(cloudPushNow,1200)}
+async function cloudPushNow(){const id=store("gist");if(!id||!ghTok()||CS.choice)return;
+  const body={v:1,saved:W.saved||Date.now(),device:devName(),wallet:coreOf(W)};
+  try{const r=await gh("/gists/"+id,{method:"PATCH",body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(body)}}})});
+    if(r.status===401||r.status===403)throw new Error("GitHub didn't accept the sync key");if(r.status===404)throw new Error("the online copy was deleted: set up sync again");
+    if(!r.ok)throw new Error("GitHub "+r.status);CS.etag=null;CS.at=Date.now();CS.err=null}catch(e){CS.err=String(e.message||e)}syncBadge()}
+async function readGist(id,useEtag){const r=await gh("/gists/"+id,{headers:useEtag&&CS.etag?{"If-None-Match":CS.etag}:{}});
+  if(r.status===304)return{same:true};if(r.status===401||r.status===403)throw new Error("GitHub didn't accept the sync key");
+  if(r.status===404)throw new Error("the online copy was deleted: set up sync again");if(!r.ok)throw new Error("GitHub "+r.status);
+  const et=r.headers.get("ETag"),g=await r.json(),f=g.files&&g.files[GIST_FILE];let txt=f&&f.content;
+  if(f&&f.truncated&&f.raw_url)txt=await(await fetch(f.raw_url,{cache:"no-store"})).text();
+  let d={};try{d=JSON.parse(txt||"{}")}catch(e){}return{etag:et,d}}
+function takeRemote(d){const keep={ticket:W.ticket};W=Object.assign({},d.wallet,keep,{saved:d.saved});CS.last=coreStr(W);try{localStorage.setItem(SIM_KEY,JSON.stringify(W))}catch(e){}}
+async function cloudPull(){const id=store("gist");if(!id||!ghTok()||CS.busy||CS.choice)return false;CS.busy=true;let changed=false;
+  try{const g=await readGist(id,true);CS.at=Date.now();CS.err=null;if(!g.same){CS.etag=g.etag;const d=g.d;
+      if(d.wallet&&(d.saved||0)>(W.saved||0)){takeRemote(d);changed=true}else if((d.saved||0)<(W.saved||0))cloudPush()}
+    if(!CS.ready){CS.ready=true;if(!changed&&coreStr(W)!==CS.last)simSave()}}
+  catch(e){CS.err=String(e.message||e)}finally{CS.busy=false}syncBadge();return changed}
+async function cloudSetup(key){store("ghsync",key);CS.err=null;CS.etag=null;CS.ready=true;
+  const me=await gh("/gists?per_page=100");if(me.status===401||me.status===403){try{localStorage.removeItem("tg_ghsync")}catch(e){}throw new Error("GitHub didn't accept that key. Check it has Gists: Read and write.")}
+  if(!me.ok)throw new Error("GitHub "+me.status);const list=await me.json();
+  const found=list.find(g=>g.description===GIST_DESC&&g.files&&g.files[GIST_FILE]);
+  if(!found){if(!W.saved)W.saved=Date.now();
+    const r=await gh("/gists",{method:"POST",body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:1,saved:W.saved,device:devName(),wallet:coreOf(W)})}}})});
+    if(r.status===401||r.status===403||r.status===404){try{localStorage.removeItem("tg_ghsync")}catch(e){}throw new Error("That key can't create notes. Give it Gists: Read and write.")}
+    if(!r.ok)throw new Error("GitHub "+r.status);const g=await r.json();store("gist",g.id);simSave();return "Sync is on. This device's wallet is now saved online. Paste the same key on your other device."}
+  store("gist",found.id);const g=await readGist(found.id,false);CS.etag=g.etag;const d=g.d;
+  if(!d.wallet||!busyWallet(d.wallet)){if(!W.saved)W.saved=Date.now();await cloudPushNow();return "Sync is on. This device's wallet is now saved online."}
+  if(!busyWallet(W)){takeRemote(d);return "Sync is on. Your wallet from your other device is now here too."}
+  if(coreStr(W)===JSON.stringify(coreOf(d.wallet))){W.saved=d.saved;simSave();return "Sync is on. Both devices already had the same wallet."}
+  CS.choice=d;return null}
+function syncLine(){if(!ghTok()||!store("gist"))return `<a href="#" data-goto="sync">Sync this wallet with your phone/computer</a>`;
+  return CS.err?`<span class="neg">● Sync problem: ${esc(CS.err)}</span> · <a href="#" data-goto="sync">fix</a>`:`<span class="pos">● Synced</span> with your other devices${CS.at?" · checked "+new Date(CS.at+19800000).toISOString().slice(11,16):""}`}
+function syncBadge(){const e=$("#syncln");if(e)e.innerHTML=syncLine()}
+function syncSheet(msg){const on=!!(ghTok()&&store("gist")),d=CS.choice;
+  if(d)return `<div class="grab" data-close></div><h3>Which wallet do you want to keep?</h3>
+   <p>Both this ${devName()} and the online copy already have trades. Choose one; it will be the wallet on all your devices. The other one is replaced.</p>
+   <button class="btn primary" style="width:100%;margin-top:6px" data-gsync="online">Keep the online wallet<div class="note">${esc(walletSum(d.wallet))}${d.device?" · last changed on your "+esc(d.device):""}</div></button>
+   <button class="btn" style="width:100%;margin-top:8px" data-gsync="local">Keep this ${devName()}'s wallet<div class="note">${esc(walletSum(W))}</div></button>
+   <p class="note" style="margin-top:10px">Not sure? Tap Close, then Simulator → Backup → Copy backup code on each device first, so nothing is lost.</p><button class="btn" style="width:100%;margin-top:8px" data-gsync="cancel">Close</button>`;
+  return `<div class="grab" data-close></div><h3>Wallet sync</h3>
+  <p>Keeps the same simulator wallet on your phone and your computer. Your wallet is saved in a <b>private note (a secret gist) in your own GitHub account</b>; each device reads and saves it every few seconds.</p>
+  ${on?"":`<p><b>Make a key (once, about 2 minutes, easiest on a computer):</b></p>
+  <ol style="padding-left:18px"><li>Open <b>github.com/settings/personal-access-tokens/new</b> (signed in to GitHub).</li>
+  <li>Token name: <b>Tradingg wallet</b>. Expiration: <b>Custom → a year from today</b>.</li>
+  <li>Repository access: leave <b>Public repositories</b>.</li>
+  <li>Permissions → <b>Account</b> → <b>Gists</b> → <b>Read and write</b>. Nothing else.</li>
+  <li>Tap <b>Generate token</b>, copy it, paste it below and tap <b>Turn on sync</b>.</li>
+  <li>Paste the <b>same key</b> on your other device (ⓘ → Wallet sync).</li></ol>
+  <p class="note">This key can only read and write your gists (notes). It can't touch your code, your repositories, Upstox, Groww or any money. It's stored only on this device and is sent only to GitHub.</p>`}
+  <input id="gs_in" class="inp" type="password" autocomplete="off" placeholder="${on?"Key saved (paste a new one to replace)":"Paste the GitHub key here"}">
+  <div class="row" style="margin-top:10px;gap:8px"><button class="btn primary" style="flex:1" data-gsync="save">${on?"Replace key":"Turn on sync"}</button>${on?'<button class="btn" data-gsync="remove">Turn off</button>':""}</div>
+  ${msg?`<div class="tag ${/^Sync is on/.test(msg)?"ok":"warn"}" style="margin-top:10px;white-space:normal">${esc(msg)}</div>`:on?`<div style="margin-top:10px">${syncLine()}</div>`:""}
+  <button class="btn" style="width:100%;margin-top:12px" data-close>Close</button>`}
+setInterval(async()=>{if(document.visibilityState==="visible"&&await cloudPull()&&S.tab==="wallet"&&!$("#sheet").classList.contains("open"))$("#view").innerHTML=simTab()},8000);
+document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="hidden"){if(syncOn())CS.ready=false;return}if(await cloudPull()&&S.tab==="wallet")$("#view").innerHTML=simTab()});
+
 function hhmm(ts){return new Date((ts+19800)*1000).toISOString().slice(11,16)}
 function dayOf(ts){return new Date((ts+19800)*1000).toISOString().slice(0,10)}
 function sqTs(date){return Date.parse(date+"T"+SQ_OFF+":00+05:30")/1000}
@@ -811,6 +880,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
    ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}
    <tr><td><b>Total value</b></td><td><b class="${cls(eq-W.start)}">${inr(eq)}</b> <span class="note">(${sgn(eq-W.start)} since ${esc(fmtDay(W.created))})</span></td></tr>
    <tr><td>Today</td><td class="${cls(tnet)}">${sgn(tnet)}</td></tr></table>
+   <div class="note" id="syncln" style="margin-top:6px">${syncLine()}</div>
    <div class="note" style="margin-top:6px">${upxTok()?(marketHours()?(LT.on?`<b class="pos">● Live prices</b> from Upstox, every 2 seconds`:"Live prices: connecting…"):`Live prices are <b>on</b> (token saved). They tick from 9:15 AM to 3:30 PM; the market is closed now.`):`Prices from 1-minute candles, about a minute behind. <a href="#" data-goto="token">Turn on live prices</a>`}${LT.err?` · <span class="neg">${esc(LT.err)}</span>`:""}</div></div>
   ${ticketHtml()}
   ${W.pos.length?`<h3 class="sec">Open positions</h3>${W.pos.map(p=>{const px=lastPx(p.symbol),u=unreal(p);return `<div class="card"><div class="row"><div>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry} · ${hhmm(p.entry_ts)}</span></div><div class="num ${cls(u)}" style="font-weight:800">${sgn(u)}</div></div>
@@ -826,7 +896,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
    <tr><td>Charges paid</td><td>${inr(W.closed.reduce((a,p)=>a+p.charges,0))}</td></tr><tr><td>Days traded</td><td>${Object.keys(by).length}</td></tr></table>
    ${Object.keys(by).length?`<table class="num" style="margin-top:8px"><tr><th style="text-align:left">Day</th><th>Net</th></tr>${Object.keys(by).sort().reverse().slice(0,30).map(d=>`<tr><td style="text-align:left">${esc(fmtDay(d))}</td><td class="${cls(by[d])}">${sgn(by[d])}</td></tr>`).join("")}</table>`:""}</div>
   ${checklist()}
-  <div class="card"><h3>Backup</h3><div class="note">Your wallet is saved on this phone only. Keep a backup code somewhere safe (Notes, WhatsApp to yourself).</div>
+  <div class="card"><h3>Backup</h3><div class="note">${ghTok()&&store("gist")?"Your wallet is synced to a private note in your GitHub. A backup code is still a good extra copy.":"Your wallet is saved on this device only. Keep a backup code somewhere safe (Notes, WhatsApp to yourself), or turn on <a href=\"#\" data-goto=\"sync\">wallet sync</a>."}</div>
    <div class="row" style="margin-top:8px;gap:8px"><button class="btn" data-sbackup>Copy backup code</button><button class="btn" data-srestore>Restore</button><button class="btn" data-sreset>Reset wallet</button></div>
    <textarea id="s_code" class="inp" style="margin-top:8px;height:70px;display:${W.showCode?"block":"none"}" placeholder="Paste a backup code here, then tap Restore again">${W.showCode==="out"?esc(btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({},W,{ticket:null,err:null,showCode:null})))))):""}</textarea></div>`}
 let simTimer=null;
@@ -904,16 +974,25 @@ setInterval(async()=>{if(S.tab==="market"&&document.visibilityState==="visible"&
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt],[data-gsync]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices();if(S.tab==="market")pollLive().then(marketRefresh)}
   else if(t.dataset.refresh!==undefined){t.classList.add("spin");store("tab",S.tab);store("scroll",String(window.scrollY));
     try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update()}catch(err){}location.reload()}
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
   else if(t.dataset.goto==="token"){e.preventDefault();showSheet(tokenSheet())}
+  else if(t.dataset.goto==="sync"){e.preventDefault();showSheet(syncSheet())}
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
   else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());idb("put",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Saved. Live prices are on. You won't need to paste it again.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
     else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}idb("del");LT.idb=null;LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
+  else if(t.dataset.gsync){const a=t.dataset.gsync;
+    if(a==="save"){const v=(($("#gs_in")||{}).value||"").trim();if(!v){showSheet(syncSheet("Paste the key first."));return}
+      showSheet(syncSheet("Checking the key with GitHub…"));try{const m=await cloudSetup(v);showSheet(syncSheet(m||undefined))}catch(err){showSheet(syncSheet(String(err.message||err)))}}
+    else if(a==="remove"){try{localStorage.removeItem("tg_ghsync");localStorage.removeItem("tg_gist")}catch(err){}CS.err=null;CS.choice=null;showSheet(syncSheet("Sync is off on this device. Your wallet stays here; the online copy stays in your GitHub."))}
+    else if(a==="online"&&CS.choice){takeRemote(CS.choice);CS.choice=null;showSheet(syncSheet("Sync is on. The online wallet is now on this device."))}
+    else if(a==="local"&&CS.choice){CS.choice=null;W.saved=Date.now();simSave();await cloudPushNow();showSheet(syncSheet("Sync is on. This device's wallet is now the one on all your devices."))}
+    else if(a==="cancel"){CS.choice=null;try{localStorage.removeItem("tg_gist")}catch(err){}closeSheet()}
+    if(S.tab==="wallet")$("#view").innerHTML=simTab()}
   else if(t.dataset.mtt){const[sy,sd,sl,tg]=t.dataset.mtt.split("|");W.ticket={symbol:sy+".NS",side:sd,type:"market",qty:"",sl,tgt:tg,amount:10000,from:"Market · top 3 card"};W.err=null;simSave();S.tab="wallet";view();simRefresh(true)}
   else if(t.dataset.tsym){W.ticket={symbol:t.dataset.tsym+".NS",side:"buy",type:"market",qty:"",amount:10000,from:"Market board"};W.err=null;simSave();S.tab="wallet";view();simRefresh(true)}
   else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
@@ -954,7 +1033,7 @@ window.addEventListener("popstate",()=>{if($("#sheet").classList.contains("open"
 
 async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
-async function boot(){
+async function boot(){if(syncOn())await Promise.race([cloudPull(),new Promise(r=>setTimeout(r,5000))]);
   {const t0=store("tab");if(t0&&({live:1,market:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
   [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json")]);
