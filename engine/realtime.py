@@ -153,6 +153,50 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
     return made
 
 
+BOARD = {"at": datetime.time(9, 45), "until": datetime.time(9, 52), "top": 1, "k_atr": 0.35}   # passed the year test
+
+
+def board_pick(doc, day, by_isin, info, sipstats, L):
+    """Board pick: at 9:45 the single strongest stock on the market board (biggest one-directional move from
+    the open against its usual daily range): buy if up, short if down, stop 0.35x its daily range, out at 3:15."""
+    rows = []
+    for isin, x in day.items():
+        s = by_isin.get(isin)
+        st = (sipstats or {}).get(s)
+        if not s or not st or not st.get("avg_range") or not x.get("c") or x["c"] < config.MIN_PRICE:
+            continue
+        sc = strength(x["o"], x["h"], x["l"], x["c"], st["avg_range"])
+        if sc:
+            rows.append((abs(sc), sc, s, x, st))
+    rows.sort(key=lambda r: -r[0])
+    made = []
+    for _, sc, s, x, st in rows[:BOARD["top"]]:
+        side = "buy" if sc > 0 else "sell"
+        Lg = side == "buy"
+        lp = x["c"]
+        risk = round(BOARD["k_atr"] * st["atr"], 2)
+        now = time.time()
+        flat = datetime.datetime.combine(I.clock(now).date(), I.FLAT, I.clock(now).tzinfo).timestamp()
+        nfo = info.get(s, {})
+        t = {"id": "%s-board-%d" % (s[:-3], int(now)), "n": len(doc["trades"]) + 1, "symbol": s, "name": nfo.get("name", s[:-3]),
+             "industry": nfo.get("industry", ""), "setup": "board_pick", "tested": True,
+             "setup_name": "Board pick: strongest stock at 9:45 (passed the year test)",
+             "why": "At 9:45 it had moved %.2f× its usual daily range %s since the open, in one clear direction: the strongest in the Nifty 500"
+                    % (abs(sc), "up" if Lg else "down"),
+             "side": side, "signal_price": round(lp, 2), "risk": risk, "stop": I.tick(lp - risk if Lg else lp + risk), "target": None,
+             "chase_limit": I.tick(lp + 0.3 * risk if Lg else lp - 0.3 * risk), "strength": round(sc, 2), "score": round(sc, 2),
+             "signal_t": int(now) - int(now) % 300, "signal_time": I.clock(now).strftime("%H:%M"), "alert_time": I.clock(now).strftime("%H:%M"),
+             "alert_ts": int(now), "qty": {str(a): I.qty_for(lp, a) for a in config.AMOUNTS}, "status": "open", "entry": round(lp, 2),
+             "entry_ts": int(now), "entry_time": I.clock(now).strftime("%H:%M"), "deadline_ts": int(flat), "exit_by": "15:15",
+             "now": round(lp, 2), "R": 0.0}
+        L.set_money(t, {"status": "open", "entry": lp, "now": lp})
+        doc["trades"].append(t)
+        made.append(t)
+        L.log("BOARD PICK: %s %s at %.2f stop %.2f (strength %+.2f)" % (side.upper(), s, lp, t["stop"], sc))
+    doc["board_pick"] = {"time": L.now_ist().strftime("%H:%M"), "picked": [t["symbol"] for t in made], "rules": {k: str(v) for k, v in BOARD.items()}}
+    return made
+
+
 def sip_watch(t, lp, L):
     """A waiting stop order: fills when the price crosses the trigger (orders live from 9:25), skipped if it
     already ran more than 0.3R past it, cancelled if not triggered by 2:30. True if anything changed."""
@@ -211,12 +255,24 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     last_write = 0
     changed = True
     last_board = 0
+    board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool(doc.get("board_pick"))
     doc.update(mode="real-time", poll_seconds=POLL)
     while True:
         n = L.now_ist()
         if n >= until or n.time() >= datetime.time(15, 20):
             break
         t0 = time.time()
+        nt = L.now_ist().time()
+        if not board_done and BOARD["at"] <= nt < BOARD["until"] and sipstats:
+            try:
+                board_pick(doc, batch_day(keys), by_isin, info, sipstats, L)
+                changed = True
+            except Exception as e:  # noqa: BLE001
+                L.log("Board pick failed: %s" % e)
+            board_done = True
+        elif not board_done and nt >= BOARD["until"]:
+            doc["board_pick"] = {"time": None, "picked": [], "missed": "the finder started after 9:52 today"}
+            board_done = True
         if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
             try:
                 doc["board"] = board(batch_day(keys), by_isin, info, sipstats, prev)
