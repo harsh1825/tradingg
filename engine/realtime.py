@@ -96,7 +96,12 @@ def card(s, x, sc, bars, prev_bars, info, oi, atr=None):
         return None
     floor = 0.25 * atr if atr else lp * 0.004            # never a stop closer than a quarter of a normal day
     stop = ob["lo"] - 0.05 if bull else ob["hi"] + 0.05
-    stop = I.tick(min(stop, lp - floor) if bull else max(stop, lp + floor))
+    stop = min(stop, lp - floor) if bull else max(stop, lp + floor)
+    cap = 0.6 * atr if atr else lp * 0.012               # never wider than 0.6x a normal day: a day trade, not a swing
+    far = ((lp - stop) if bull else (stop - lp)) > cap
+    if far:
+        stop = lp - cap if bull else lp + cap
+    stop = I.tick(stop)
     risk = (lp - stop) if bull else (stop - lp)
     if risk <= 0:
         return None
@@ -108,7 +113,7 @@ def card(s, x, sc, bars, prev_bars, info, oi, atr=None):
     nfo = info.get(s) or {}
     return {"s": s[:-3], "name": nfo.get("name", s[:-3]), "sector": nfo.get("industry", ""), "side": "buy" if bull else "sell",
             "score": sc, "ltp": round(lp, 2), "chg": round(100 * (lp / x["pc"] - 1), 2) if x.get("pc") else None,
-            "zone": ob, "S1": round(pv["S1"], 2), "R1": round(pv["R1"], 2), "R2": round(pv["R2"], 2),
+            "zone": dict(ob, far=far), "S1": round(pv["S1"], 2), "R1": round(pv["R1"], 2), "R2": round(pv["R2"], 2),
             "stop": stop, "t1": round(t1, 2), "t2": round(t2, 2), "risk_pct": round(100 * risk / lp, 2),
             "rr": round(abs(t1 - lp) / risk, 2), "oi": oi,
             "chart": [round(b["c"], 2) for b in bars], "open": round(x["o"], 2)}

@@ -863,7 +863,7 @@ function topCard(c,i){const up=c.side==="buy",px=lastPx(c.s+".NS")||c.ltp;
    <div style="text-align:right"><div class="num" style="font-weight:800">₹${px}</div><div class="num ${cls(c.chg)}">${c.chg==null?"":(c.chg>0?"+":"")+c.chg+"%"}</div></div></div>
    <div style="margin:6px 0">${oiTag(c.oi)} <span class="tag">strength ${c.score>0?"+":""}${c.score}</span></div>
    ${miniChart(c)}
-   <table class="num"><tr><td>Zone (order block)</td><td>₹${c.zone.lo} – ₹${c.zone.hi}</td></tr><tr><td>Stop</td><td class="neg">₹${c.stop} (${c.risk_pct}%)</td></tr>
+   <table class="num"><tr><td>Zone (order block)</td><td>₹${c.zone.lo} – ₹${c.zone.hi}</td></tr><tr><td>Stop</td><td class="neg">₹${c.stop} (${c.risk_pct}%)${c.zone.far?'<div class="note">zone is far away, so the stop is set at 0.6× a normal day\'s move</div>':""}</td></tr>
    <tr><td>Target 1 / 2</td><td class="pos">₹${c.t1} / ₹${c.t2}</td></tr><tr><td>Reward : risk (to T1)</td><td>${c.rr}</td></tr><tr><td>S1 · R1 · R2 (pivots)</td><td>${c.S1} · ${c.R1} · ${c.R2}</td></tr></table>
    <button class="btn primary" style="width:100%;margin-top:10px" data-mtt="${esc(c.s)}|${c.side}|${c.stop}|${c.t1}">Trade this in the simulator</button></div>`}
 function flowSvg(F,w=340,h=160){if(!F||!F.t||F.t.length<2)return'<div class="note">The sector lines appear after the first few minutes.</div>';
