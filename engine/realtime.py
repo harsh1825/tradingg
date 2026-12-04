@@ -23,6 +23,66 @@ POLL = 5            # seconds between price updates
 WRITE_EVERY = 60    # seconds between posts of live.json when nothing new happened (the app reads prices itself)
 
 
+def batch_day(keys):
+    """{isin: today's open/high/low/last} for all keys (Upstox batch quote, daily interval)."""
+    out = {}
+    for i in range(0, len(keys), 450):
+        q = ",".join(urllib.parse.quote(k, safe="") for k in keys[i:i + 450])
+        req = urllib.request.Request("https://api.upstox.com/v3/market-quote/ohlc?interval=1d&instrument_key=" + q,
+                                     headers={"Accept": "application/json", "Authorization": "Bearer " + UP, "User-Agent": "tradingg"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = json.loads(r.read().decode()).get("data") or {}
+        except Exception:  # noqa: BLE001
+            continue
+        for v in data.values():
+            isin = (v.get("instrument_token") or "").split("|")[-1]
+            o = v.get("live_ohlc") or {}
+            if o.get("open"):
+                out[isin] = {"o": o["open"], "h": o["high"], "l": o["low"], "c": v.get("last_price") or o.get("close"),
+                             "pc": (v.get("prev_ohlc") or {}).get("close")}
+    return out
+
+
+def strength(o, h, l, c, avg_range):
+    """OrderBlock-style strength: today's one-directional move from the open over the stock's average daily
+    range, counted only when one side of the open is more than twice the other (else 0)."""
+    if not avg_range or avg_range <= 0:
+        return 0.0
+    up, dn = h - o, o - l
+    if up > 2 * dn:
+        return round((c - o) / avg_range, 2)
+    if dn > 2 * up:
+        return round((c - o) / avg_range, 2)
+    return 0.0
+
+
+def board(day, by_isin, info, sipstats):
+    rows, sect = [], {}
+    for isin, x in day.items():
+        s = by_isin.get(isin)
+        st = (sipstats or {}).get(s)
+        if not s or not st or not st.get("avg_range"):
+            continue
+        sc = strength(x["o"], x["h"], x["l"], x["c"], st["avg_range"])
+        ind = (info.get(s) or {}).get("industry") or "Other"
+        g = sect.setdefault(ind, {"name": ind, "bull": 0, "bear": 0, "n": 0, "sum": 0.0})
+        g["n"] += 1
+        g["sum"] += sc
+        g["bull"] += sc > 0
+        g["bear"] += sc < 0
+        chg = round(100 * (x["c"] / x["pc"] - 1), 2) if x.get("pc") else None
+        rows.append({"s": s[:-3], "score": sc, "chg": chg, "ltp": x["c"]})
+    bull = sorted([r for r in rows if r["score"] > 0], key=lambda r: -r["score"])[:10]
+    bear = sorted([r for r in rows if r["score"] < 0], key=lambda r: r["score"])[:10]
+    secs = sorted([dict(g, avg=round(g["sum"] / g["n"], 2)) for g in sect.values() if g["n"] >= 3], key=lambda g: -g["avg"])
+    for g in secs:
+        g.pop("sum", None)
+    return {"time": I.clock(time.time()).strftime("%H:%M"), "bull": bull, "bear": bear, "sectors": secs,
+            "counts": {"bull": sum(1 for r in rows if r["score"] > 0), "bear": sum(1 for r in rows if r["score"] < 0),
+                       "flat": sum(1 for r in rows if r["score"] == 0)}}
+
+
 def available():
     return bool(UP)
 
@@ -149,12 +209,20 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             t["deadline_ts"] = t["entry_ts"] + prm["hold_bars"] * I.STEP
     last_write = 0
     changed = True
+    last_board = 0
     doc.update(mode="real-time", poll_seconds=POLL)
     while True:
         n = L.now_ist()
         if n >= until or n.time() >= datetime.time(15, 20):
             break
         t0 = time.time()
+        if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
+            try:
+                doc["board"] = board(batch_day(keys), by_isin, info, sipstats)
+                changed = True
+            except Exception as e:  # noqa: BLE001 - the board is extra
+                L.log("Market board failed: %s" % e)
+            last_board = t0
         try:
             q = batch(keys)
         except urllib.error.HTTPError as e:

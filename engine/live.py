@@ -245,13 +245,16 @@ def sip_stats(syms, cache, today):
             sess = D.sessions_of(cache[s], s)[1]
         except Exception:  # noqa: BLE001
             continue
-        days = [d for d in sorted(sess) if d < today and len(sess[d]) >= 60][-15:]
+        alldays = [d for d in sorted(sess) if d < today and len(sess[d]) >= 60]
+        days = alldays[-15:]
         if len(days) < 15:
             continue
+        rng35 = [max(b["h"] for b in sess[d]) - min(b["l"] for b in sess[d]) for d in alldays[-35:]]
         firsts = [sess[d][0]["v"] for d in days[-14:] if I.clock(sess[d][0]["t"]).time() == datetime.time(9, 15)]
         if len(firsts) < 10:
             continue
-        out[s] = {"avg_first_vol": sum(firsts) / len(firsts), "atr": siptest.daily_atr([sess[d] for d in days])}
+        out[s] = {"avg_first_vol": sum(firsts) / len(firsts), "atr": siptest.daily_atr([sess[d] for d in days]),
+                  "avg_range": sum(rng35) / len(rng35)}
     log("Stocks in Play: stats for %d stocks" % len(out))
     return out
 

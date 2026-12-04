@@ -84,6 +84,7 @@ a{color:var(--blue);text-decoration:none}
 .inp{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;background:var(--card)}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.form label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 .btn.primary{background:#111827;color:#fff;border-color:#111827;font-weight:600;padding:12px}
+.bar{display:inline-block;height:8px;border-radius:4px;vertical-align:middle}.split{display:flex;height:10px;border-radius:5px;overflow:hidden}
 .nifty{font-size:13px;margin-top:2px}@keyframes spin{to{transform:rotate(360deg)}}.info.spin{animation:spin .8s linear infinite}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
 svg text{fill:var(--muted);font-size:10px}
 </style>
@@ -537,6 +538,18 @@ function dayCard(d,T,tr,a){const taken=tr.filter(t=>t.status==="open"||t.status=
    <div class="note">${T.closed||0} closed (${T.right||0} right, ${(T.closed||0)-(T.right||0)} wrong): <b>${sgn(T.net||0)}</b> after ${inr(T.charges||0)} charges${T.open_pnl?` · still open: ${sgn(T.open_pnl)}`:""}. Exits exactly as planned (stop, target or exit-by time, all out by 3:15).</div>
    <div style="margin-top:8px">${svg}</div>
    <div class="note" style="margin-top:4px">Most open at the same time: <b>${peak}</b>, so taking every trade needed <b>${inr(peak*S.amount)}</b> of your money at the peak.${peak*S.amount>20000?" That's more than your ₹20,000: with ₹20k you can only take 2 at once.":""}${d.date==="2026-12-01"?" Today the finder started at 11:50 AM; from tomorrow it runs the whole day.":""}</div></div>`}
+function boardCard(d){const B=d&&d.board;if(!B)return"";const X=S.btest,mx=Math.max(1,...B.bull.map(r=>r.score),...B.bear.map(r=>-r.score));
+  const row=r=>`<tr data-tsym="${esc(r.s)}"><td style="text-align:left"><b>${esc(r.s)}</b></td><td><span class="bar" style="width:${Math.round(60*Math.abs(r.score)/mx)}px;background:${r.score>0?"var(--green)":"var(--red)"}"></span> ${r.score>0?"+":""}${r.score}</td><td class="${cls(r.chg)}">${r.chg==null?"–":(r.chg>0?"+":"")+r.chg+"%"}</td></tr>`;
+  const c=B.counts||{},tot=(c.bull||0)+(c.bear||0)+(c.flat||0)||1,sec=B.sectors||[];
+  return `<h3 class="sec">Market board · ${esc(B.time)}</h3><div class="card">
+   <div class="note">Strength = how far a stock has moved in one clear direction since the open, compared with its usual daily move (1 = a whole normal day's move). Updates every minute. Tap a stock to practise it in the Simulator.</div>
+   <div class="split" style="margin-top:8px"><span style="width:${100*(c.bull||0)/tot}%;background:var(--green)"></span><span style="width:${100*(c.flat||0)/tot}%;background:#d1d5db"></span><span style="width:${100*(c.bear||0)/tot}%;background:var(--red)"></span></div>
+   <div class="note">${c.bull||0} strong up · ${c.flat||0} no clear direction · ${c.bear||0} strong down</div>
+   <h3 style="margin-top:12px">Strongest up</h3><table class="num">${B.bull.map(row).join("")||'<tr><td class="note">None yet</td></tr>'}</table>
+   <h3 style="margin-top:12px">Strongest down</h3><table class="num">${B.bear.map(row).join("")||'<tr><td class="note">None yet</td></tr>'}</table>
+   ${sec.length?`<h3 style="margin-top:12px">Sectors</h3><table class="num">${sec.slice(0,4).concat(sec.length>8?sec.slice(-4):sec.slice(4)).map(g=>`<tr><td style="text-align:left">${esc(g.name)}</td><td><span class="pos">${g.bull}▲</span> <span class="neg">${g.bear}▼</span></td><td class="${cls(g.avg)}">${g.avg>0?"+":""}${g.avg}</td></tr>`).join("")}</table><div class="note">Leading sectors at the top, lagging at the bottom (average strength).</div>`:""}
+   ${X?`<div class="note" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><b>Year test of trading the top of this board:</b> ${X.chosen?`the best version (${esc(X.chosen.time)}, top ${X.chosen.top}) made ${sgn(X.chosen.stats.net)} at ₹10k a trade and passed.`:`${X.positive} of ${X.tried} versions made money; none passed. Best: ${sgn(X.best.stats.net)} (${esc(X.best.time)}, top ${X.best.top}) vs random ${sgn(X.best.random.net)}. Use the board to see the market, not as buy signals.`}</div>`:'<div class="note" style="margin-top:10px">A year test of trading the top of this board is running; the result appears here.</div>'}
+  </div>`}
 function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
   if(!d&&!L.at){pollLive().then(()=>S.tab==="live"&&liveRefresh());return '<div class="empty">Loading live trades…</div>'}
   const today=istNow().toISOString().slice(0,10),isToday=d&&d.date===today;
@@ -555,7 +568,7 @@ function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
    <div class="note" style="margin:-4px 4px 10px">Place the stop order once in the morning; no target, out at 3:15. Passed the year test (+₹14,394 at ₹10k a trade), with a worst losing stretch of −₹19,730.</div>`;
   const enterNow=`<h3 class="sec">Enter now · ${now_.length} fresh</h3>${now_.length?now_.map(liveCard).join(""):`<div class="card note">${isToday&&d.status==="running"?`Nothing fresh in the last 10 minutes. New trades can appear at every 5-minute close until 2:30 PM (next check ${esc(d.next_check==="live"?"at the next 5-minute close":d.next_check||"soon")}); this page updates itself.`:"The market is closed. New trades start at 9:30 AM on market days."}</div>`}
    <div class="note" style="margin:-4px 4px 10px">Unproven setups: they lost money in the year test. ${tr.filter(t=>t.setup!=="stocks_in_play"&&t.status!=="skipped").length} so far today; older ones are further down.</div>`;
-  return head+warn+enterNow+sipHead+dayCard(d,T,tr,a)+plan+`
+  return head+warn+enterNow+sipHead+boardCard(d)+dayCard(d,T,tr,a)+plan+`
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
@@ -789,7 +802,7 @@ function tradeThis(t){const L=t.side==="buy";
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices()}
   else if(t.dataset.refresh!==undefined){t.classList.add("spin");store("tab",S.tab);store("scroll",String(window.scrollY));
@@ -799,6 +812,7 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
   else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());idb("put",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Saved. Live prices are on. You won't need to paste it again.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
     else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}idb("del");LT.idb=null;LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
+  else if(t.dataset.tsym){W.ticket={symbol:t.dataset.tsym+".NS",side:"buy",type:"market",qty:"",amount:10000,from:"Market board"};W.err=null;simSave();S.tab="wallet";view();simRefresh(true)}
   else if(t.dataset.tt){const x=((L.doc||{}).trades||[]).find(y=>y.id===t.dataset.tt);if(x)tradeThis(x)}
   else if(t.dataset.tside){readTicket();W.ticket.side=t.dataset.tside;W.err=null;simSave();$("#view").innerHTML=simTab()}
   else if(t.dataset.ttype){readTicket();W.ticket.type=t.dataset.ttype;W.err=null;simSave();$("#view").innerHTML=simTab()}
@@ -840,7 +854,7 @@ async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+
 async function boot(){
   {const t0=store("tab");if(t0&&({live:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
-  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json")]);
+  [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
   if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
