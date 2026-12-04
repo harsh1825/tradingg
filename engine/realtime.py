@@ -57,7 +57,7 @@ def strength(o, h, l, c, avg_range):
     return 0.0
 
 
-def board(day, by_isin, info, sipstats):
+def board(day, by_isin, info, sipstats, prev=None):
     rows, sect = [], {}
     for isin, x in day.items():
         s = by_isin.get(isin)
@@ -71,7 +71,8 @@ def board(day, by_isin, info, sipstats):
         g["sum"] += sc
         g["bull"] += sc > 0
         g["bear"] += sc < 0
-        chg = round(100 * (x["c"] / x["pc"] - 1), 2) if x.get("pc") else None
+        pc = x.get("pc") or ((prev or {}).get(s) or [{}])[-1].get("c")
+        chg = round(100 * (x["c"] / pc - 1), 2) if pc else None
         rows.append({"s": s[:-3], "score": sc, "chg": chg, "ltp": x["c"]})
     bull = sorted([r for r in rows if r["score"] > 0], key=lambda r: -r["score"])[:10]
     bear = sorted([r for r in rows if r["score"] < 0], key=lambda r: r["score"])[:10]
@@ -218,7 +219,7 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
         t0 = time.time()
         if t0 - last_board >= 60 and L.now_ist().time() >= datetime.time(9, 16):
             try:
-                doc["board"] = board(batch_day(keys), by_isin, info, sipstats)
+                doc["board"] = board(batch_day(keys), by_isin, info, sipstats, prev)
                 changed = True
             except Exception as e:  # noqa: BLE001 - the board is extra
                 L.log("Market board failed: %s" % e)
