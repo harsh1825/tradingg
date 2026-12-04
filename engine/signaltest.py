@@ -134,7 +134,8 @@ def ctx_for(r, kind, side, C, sectors):
             "breadth": c.get("breadth", 0.5), "n_strength": c.get("n_strength", 0.0), "vix": c.get("vix")}
 
 
-METHODS = {"board1": ("board", 1), "board2": ("board", 2), "sip2": ("sip", 2)}
+METHODS = {"board1": ("board", 1), "board2": ("board", 2), "board3": ("board", 3), "sip1": ("sip", 1), "sip2": ("sip", 2), "sip3": ("sip", 3)}
+FAMILY = {"board2": "board1", "board3": "board1", "sip1": "sip2", "sip3": "sip2"}
 
 
 def pick(rows_day, method, fset, C, sectors):
@@ -272,6 +273,14 @@ def run(a):
         if verdict:
             log("  chosen on 1st half: %s -> 1st half %+d vs plain, 2nd half (unseen) %+d vs plain: %s" % (
                 " + ".join(verdict["filters"]), verdict["h1_gain"], verdict["h2_gain"], "KEPT" if verdict["kept"] else "not kept"))
+    # the filters kept for the live methods (1 Board pick, 2 Stocks in Play), tried on 1-3 picks a day
+    doc["same_filters"] = {}
+    for m, fam in FAMILY.items():
+        v = (doc["methods"].get(fam) or {}).get("chosen_on_first_half") or {}
+        if v.get("filters"):
+            full = evaluate(by_day, days, m, v["filters"], C, sectors)
+            doc["same_filters"][m] = {"filters": v["filters"], "full": full, "h2": evaluate(by_day, d2, m, v["filters"], C, sectors)}
+            log("%s with %s's filters: %+d (%d trades, PF %s, worst dip %d)" % (m, fam, full["net"], full["trades"], full["profit_factor"], full["max_drawdown"]))
     with open(OUT, "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
     log("Saved %s in %.0f min" % (OUT, (time.time() - t0) / 60))
