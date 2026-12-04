@@ -360,7 +360,10 @@ SIP = {"top": 2, "rv_min": 2.5, "k_atr": 0.35, "chase_r": 0.3}       # the versi
 def sip_pick(doc, syms, bars5, sipstats, info, L):
     """Stocks in Play: the top 2 by first-candle relative volume; a stop order above/below that candle."""
     rows = []
+    tested = ((sipstats or {}).get("_market") or {}).get("tested")
     for s in syms:
+        if tested and s not in tested:
+            continue
         b = bars5.get(s) or []
         st = sipstats.get(s)
         if not b or not st or I.clock(b[0]["t"]).time() != datetime.time(9, 15) or b[0]["c"] < config.MIN_PRICE:
@@ -430,10 +433,13 @@ def board_pick(doc, day, by_isin, info, sipstats, L, at=None, bars5=None):
     """Board pick: at 9:45 the single strongest stock on the market board (biggest one-directional move from
     the open against its usual daily range): buy if up, short if down, stop 0.35x its daily range, out at 3:15."""
     rows = []
+    tested = ((sipstats or {}).get("_market") or {}).get("tested")
     for isin, x in day.items():
         s = by_isin.get(isin)
         st = (sipstats or {}).get(s)
         if not s or not st or not st.get("avg_range") or not x.get("c") or x["c"] < config.MIN_PRICE:
+            continue
+        if tested and s not in tested:
             continue
         sc = strength(x["o"], x["h"], x["l"], x["c"], st["avg_range"])
         if sc:

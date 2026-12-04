@@ -61,6 +61,7 @@ UNIVERSE_URLS = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500l
                  "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"]
 
 # live trades during the day (engine/live.py, engine/livetest.py)
+TESTED_STOCKS = 200          # the Board pick and Stocks in Play choose only from the 200 most-traded stocks: the list their year tests used
 LIVE_STOCKS = 500           # the whole Nifty 500 (those with enough history), live prices every 5 seconds
 
 # your plan (Live tab and the dummy record follow it)

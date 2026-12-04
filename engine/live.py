@@ -344,7 +344,9 @@ def run(a):
     rt_done = False
     if realtime.available():
         try:
-            rt_done = realtime.run(doc, syms, info, prev, prm, until, sys.modules[__name__], sip_stats(syms, cache, today))
+            st = sip_stats(syms, cache, today)
+            st.setdefault("_market", {})["tested"] = set(syms[:config.TESTED_STOCKS])   # liquid() is sorted by turnover
+            rt_done = realtime.run(doc, syms, info, prev, prm, until, sys.modules[__name__], st)
         except Exception as e:  # noqa: BLE001 - fall back to the 5-minute mode
             log("Real-time mode stopped (%s): back to 5-minute mode" % e)
     doc["mode"] = "real-time" if rt_done else "every 5 minutes"
