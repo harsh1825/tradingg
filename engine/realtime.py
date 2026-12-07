@@ -165,9 +165,13 @@ def market_ctx(day, by_isin, info, sipstats):
         s = by_isin.get(isin)
         if not s or not x.get("c") or not x.get("o"):
             continue
-        if x.get("pc"):
+        pc = x.get("pc")
+        if not pc:                                   # the daily quote often has no previous close: use our own history
+            h = ((sipstats or {}).get(s) or {}).get("hist") or []
+            pc = h[-1][-1]["c"] if h else None
+        if pc:
             n += 1
-            up += x["c"] > x["pc"]
+            up += x["c"] > pc
         sec.setdefault((info.get(s) or {}).get("industry") or "Other", []).append((x["c"] / x["o"] - 1) * 100)
     avg = {k: sum(v) / len(v) for k, v in sec.items() if len(v) >= 2}
     order = sorted(avg, key=lambda k: -avg[k])
