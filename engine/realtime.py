@@ -610,7 +610,8 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     except Exception as e:  # noqa: BLE001 - open interest is extra
         L.log("F&O open interest off today: %s" % e)
         fut = {}
-    board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool((doc.get("board_pick") or {}).get("time"))
+    # an empty pick from an earlier run is tried again (rebuilt from the same 9:45 prices, so it cannot change a real pick)
+    board_done = any(t.get("setup") == "board_pick" for t in doc["trades"]) or bool((doc.get("board_pick") or {}).get("picked"))
     if not board_done and L.now_ist().time() >= BOARD["until"] and sipstats:
         try:
             if board_late(doc, bars5, syms, by_isin, info, sipstats, prm, L, today):
