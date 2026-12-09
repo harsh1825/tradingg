@@ -257,9 +257,15 @@ def sip_stats(syms, cache, today):
         out[s] = {"avg_first_vol": sum(firsts) / len(firsts), "atr": siptest.daily_atr([sess[d] for d in days]),
                   "avg_range": sum(rng35) / len(rng35),
                   "hist": [sess[d] for d in days[-4:]],                 # for the signals: RSI warm-up, yesterday's levels
-                  "vbase": signals.vol_base([sess[d] for d in days[-14:]])}
+                  "vbase": signals.vol_base([sess[d] for d in days[-14:]]),
+                  "daily": [signals.daily_of(sess[d]) for d in alldays[-80:]]}   # multi-day signals (RSI daily, structure...)
     out["_market"] = market_base(cache, today)
-    log("Stocks in Play: stats for %d stocks; market %s" % (len(out) - 1, {k: v for k, v in out["_market"].items() if k != "filters"}))
+    nd = out["_market"].get("ndaily") or []
+    for s in syms:                                            # 5-day strength against Nifty, for the sector's 5-day strength
+        dl = (out.get(s) or {}).get("daily") or []
+        if len(dl) >= 6 and len(nd) >= 6:
+            out[s]["rs5"] = (dl[-1]["c"] / dl[-5]["c"] - 1) * 100 - (nd[-1]["c"] / nd[-5]["c"] - 1) * 100
+    log("Stocks in Play: stats for %d stocks; market %s" % (len(out) - 1, {k: v for k, v in out["_market"].items() if k not in ("filters", "ndaily", "tested")}))
     return out
 
 
@@ -273,6 +279,7 @@ def market_base(cache, today):
         out["npc"] = ns[nd[-1]][-1]["c"]
         r = [max(b["h"] for b in ns[d]) - min(b["l"] for b in ns[d]) for d in nd[-35:]]
         out["n_avg_rng"] = sum(r) / len(r)
+        out["ndaily"] = [signals.daily_of(ns[d]) for d in nd[-80:]]
     except Exception as e:  # noqa: BLE001
         log("Nifty history not available: %s" % e)
     try:

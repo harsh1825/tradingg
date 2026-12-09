@@ -23,7 +23,8 @@ from . import signals as G
 from .boardtest import walk
 from .siptest import daily_atr, play
 
-OUT = os.path.join(LT.ROOT, "data", "signaltest.json")
+OUT = os.path.join(LT.ROOT, "data", "signaltest.json")          # the 200 most-traded stocks (what the live picks use)
+OUT_WIDE = os.path.join(LT.ROOT, "data", "signaltest_500.json")  # the wider list, the robustness check
 AMOUNT = config.PER_TRADE
 K = 0.35
 T_BOARD = datetime.time(9, 45)
@@ -54,6 +55,7 @@ def stock_rows(sym, text, nifty):
     sess = D.sessions_of(text, sym)[1]
     days = sorted(d for d in sess if len(sess[d]) >= 60)
     rows = []
+    dl = [G.daily_of(sess[x]) for x in days]
     for n in range(35, len(days)):
         d = days[n]
         bars = sess[d]
@@ -67,7 +69,14 @@ def stock_rows(sym, text, nifty):
         pc = prevs[-1][-1]["c"]
         nb = nifty.get(d) or []
         npc = nifty.get(("pc", d))
+        dly = dl[max(0, n - 80):n]
+        ndl = nifty.get(("daily", d))
         row = {"d": d.isoformat(), "s": sym}
+        if len(dly) >= 6:
+            r5 = (pc / dly[-5]["c"] - 1) * 100
+            if ndl and len(ndl) >= 6:
+                r5 -= (ndl[-1]["c"] / ndl[-5]["c"] - 1) * 100
+            row["rs5"] = round(r5, 2)                     # up to yesterday's close: for the sector's 5-day strength
         # --- the strength board at 9:45
         idx = next((i for i, b in enumerate(bars) if (I.clock(b["t"]) + datetime.timedelta(minutes=5)).time() >= T_BOARD), None)
         if idx is not None and idx + 1 < len(bars):
@@ -82,7 +91,7 @@ def stock_rows(sym, text, nifty):
                 if w:
                     nt = [b for b in nb if b["t"] <= bars[idx]["t"]]
                     row["board"] = {"score": round(sc, 3), "side": side, "res": money(side, w[0], w[1]),
-                                    "x": G.snapshot(bars[:idx + 1], prevs, atr, side, nt or None, npc)}
+                                    "x": G.snapshot(bars[:idx + 1], prevs, atr, side, nt or None, npc, None, dly, ndl)}
         # --- Stocks in Play, decided at 9:25 from the first two candles
         b0 = bars[0]
         row["p25"] = (round((bars[1]["c"] / b0["o"] - 1) * 100, 3), round((bars[1]["c"] / pc - 1) * 100, 3))
@@ -97,7 +106,7 @@ def stock_rows(sym, text, nifty):
                 if p:
                     nt = [b for b in nb if b["t"] <= bars[1]["t"]]
                     row["sip"] = {"rv": round(rv, 2), "side": side, "res": money(side, p[0], p[1]),
-                                  "x": G.snapshot(bars[:2], prevs, atr, side, nt or None, npc)}
+                                  "x": G.snapshot(bars[:2], prevs, atr, side, nt or None, npc, None, dly, ndl)}
         rows.append(row)
     return rows
 
@@ -120,7 +129,11 @@ def contexts(rows, sectors, nifty, vix):
                 sec.setdefault(s_, []).append(p[0])
             avg = {s_: sum(v) / len(v) for s_, v in sec.items() if len(v) >= 2}
             up = sorted(avg, key=lambda s_: -avg[s_])
-            out[(d, tag)] = {"breadth": breadth, "sector_avg": avg, "rank_buy": {s_: i + 1 for i, s_ in enumerate(up)},
+            r5 = {}
+            for r in rs:
+                if "rs5" in r:
+                    r5.setdefault(sectors.get(r["s"], "Other"), []).append(r["rs5"])
+            out[(d, tag)] = {"sector_rs5": {s_: sum(v) / len(v) for s_, v in r5.items()}, "breadth": breadth, "sector_avg": avg, "rank_buy": {s_: i + 1 for i, s_ in enumerate(up)},
                              "rank_sell": {s_: i + 1 for i, s_ in enumerate(reversed(up))},
                              "n_strength": nifty.get(("str" + tag, dd), 0.0), "vix": vix.get(dd)}
     return out
@@ -129,7 +142,7 @@ def contexts(rows, sectors, nifty, vix):
 def ctx_for(r, kind, side, C, sectors):
     c = C.get((r["d"], "45" if kind == "board" else "25")) or {}
     sec = sectors.get(r["s"], "Other")
-    return {"sector_pct": (c.get("sector_avg") or {}).get(sec, 0.0),
+    return {"sector_rs5": (c.get("sector_rs5") or {}).get(sec, 0.0), "sector_pct": (c.get("sector_avg") or {}).get(sec, 0.0),
             "sector_rank": (c.get("rank_buy" if side == "buy" else "rank_sell") or {}).get(sec),
             "breadth": c.get("breadth", 0.5), "n_strength": c.get("n_strength", 0.0), "vix": c.get("vix")}
 
@@ -183,8 +196,10 @@ def run(a):
     if ntext:
         ns = D.sessions_of(ntext, config.NIFTY)[1]
         nd = sorted(ns)
+        ndaily = [G.daily_of(ns[x]) for x in nd]
         for i, d in enumerate(nd):
             nifty[d] = ns[d]
+            nifty[("daily", d)] = ndaily[max(0, i - 80):i]
             if i:
                 nifty[("pc", d)] = ns[nd[i - 1]][-1]["c"]
             if i >= 35:
@@ -281,7 +296,27 @@ def run(a):
             full = evaluate(by_day, days, m, v["filters"], C, sectors)
             doc["same_filters"][m] = {"filters": v["filters"], "full": full, "h2": evaluate(by_day, d2, m, v["filters"], C, sectors)}
             log("%s with %s's filters: %+d (%d trades, PF %s, worst dip %d)" % (m, fam, full["net"], full["trades"], full["profit_factor"], full["max_drawdown"]))
-    with open(OUT, "w") as fh:
+    out_path = OUT if len(syms) <= 250 else OUT_WIDE
+    if out_path == OUT_WIDE:
+        # the robustness check: the filters the 200-stock test kept, tried on this wider list
+        doc["cross"] = {}
+        try:
+            narrow = json.load(open(OUT))
+            for m in ("board1", "sip2"):
+                v = (narrow["methods"].get(m) or {}).get("chosen_on_first_half") or {}
+                if v.get("filters"):
+                    full = evaluate(by_day, days, m, v["filters"], C, sectors)
+                    h2 = evaluate(by_day, d2, m, v["filters"], C, sectors)
+                    base = doc["methods"][m]["base"]
+                    b2 = doc["methods"][m]["base_h2"]
+                    doc["cross"][m] = {"filters": v["filters"], "full": full, "h2": h2, "base": base["net"], "base_h2": b2["net"],
+                                       "holds": full["net"] > base["net"] and h2["net"] > b2["net"] and full["net"] > 0}
+                    log("CROSS-CHECK %s %s on the wide list: %+d vs plain %+d, 2nd half %+d vs %+d -> %s" % (
+                        m, " + ".join(v["filters"]), full["net"], base["net"], h2["net"], b2["net"],
+                        "holds" if doc["cross"][m]["holds"] else "does NOT hold"))
+        except (OSError, ValueError, KeyError) as e:
+            log("No 200-stock result to cross-check: %s" % e)
+    with open(out_path, "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
-    log("Saved %s in %.0f min" % (OUT, (time.time() - t0) / 60))
+    log("Saved %s in %.0f min" % (out_path, (time.time() - t0) / 60))
     return 0

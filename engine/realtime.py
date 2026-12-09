@@ -175,7 +175,11 @@ def market_ctx(day, by_isin, info, sipstats):
         sec.setdefault((info.get(s) or {}).get("industry") or "Other", []).append((x["c"] / x["o"] - 1) * 100)
     avg = {k: sum(v) / len(v) for k, v in sec.items() if len(v) >= 2}
     order = sorted(avg, key=lambda k: -avg[k])
-    SIGX["ctx"] = {"breadth": up / n if n else 0.5, "sector_avg": avg, "rank_buy": {k: i + 1 for i, k in enumerate(order)},
+    r5 = {}
+    for s, st in (sipstats or {}).items():
+        if isinstance(st, dict) and "rs5" in st:
+            r5.setdefault((info.get(s) or {}).get("industry") or "Other", []).append(st["rs5"])
+    SIGX["ctx"] = {"sector_rs5": {k: sum(v) / len(v) for k, v in r5.items()}, "breadth": up / n if n else 0.5, "sector_avg": avg, "rank_buy": {k: i + 1 for i, k in enumerate(order)},
                    "rank_sell": {k: i + 1 for i, k in enumerate(reversed(order))},
                    "n_strength": G.strength_of(SIGX["nifty"], mk.get("n_avg_rng")), "vix": mk.get("vix")}
     return SIGX["ctx"]
@@ -184,7 +188,7 @@ def market_ctx(day, by_isin, info, sipstats):
 def ctx_for(s, side, info):
     c = SIGX["ctx"] or {}
     sec = (info.get(s) or {}).get("industry") or "Other"
-    return {"sector": sec, "sector_pct": (c.get("sector_avg") or {}).get(sec, 0.0),
+    return {"sector": sec, "sector_rs5": (c.get("sector_rs5") or {}).get(sec, 0.0), "sector_pct": (c.get("sector_avg") or {}).get(sec, 0.0),
             "sector_rank": (c.get("rank_buy" if side == "buy" else "rank_sell") or {}).get(sec),
             "breadth": c.get("breadth", 0.5), "n_strength": c.get("n_strength", 0.0), "vix": c.get("vix")}
 
@@ -196,7 +200,8 @@ def signals_for(s, side, bars, sipstats, info, kept=()):
     mk = (sipstats or {}).get("_market") or {}
     if not bars or not st.get("hist") or not st.get("atr"):
         return None
-    x = G.snapshot(bars, st["hist"], st["atr"], side, SIGX["nifty"] or None, mk.get("npc"), st.get("vbase"))
+    x = G.snapshot(bars, st["hist"], st["atr"], side, SIGX["nifty"] or None, mk.get("npc"), st.get("vbase"),
+                   st.get("daily"), mk.get("ndaily"))
     cx = ctx_for(s, side, info)
     kept = list(kept or [])
     names = kept + [nm for nm in SHOW if nm not in kept]
@@ -218,6 +223,100 @@ def passes_kept(s, side, bars, sipstats, info, method):
         return False, None
     sig, x, cx = got
     return all(G.FILTERS[f](x, side, cx) for f in kept if f in G.FILTERS), sig
+
+
+# ---------------------------------------------------------------- forward test (no past data exists for these)
+FWD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "forward.json")
+
+
+def book(keys):
+    """{isin: (buy qty waiting, sell qty waiting)} from the full market quote (the order book totals)."""
+    out = {}
+    for i in range(0, len(keys), 450):
+        q = ",".join(urllib.parse.quote(k, safe="") for k in keys[i:i + 450])
+        req = urllib.request.Request("https://api.upstox.com/v2/market-quote/quotes?instrument_key=" + q,
+                                     headers={"Accept": "application/json", "Authorization": "Bearer " + UP, "User-Agent": "tradingg"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.loads(r.read().decode()).get("data") or {}
+        except Exception:  # noqa: BLE001
+            continue
+        for v in data.values():
+            isin = (v.get("instrument_token") or "").split("|")[-1]
+            b, s = v.get("total_buy_quantity"), v.get("total_sell_quantity")
+            if b is not None and s is not None:
+                out[isin] = (b, s)
+    return out
+
+
+def forward_record(doc, day, by_isin, info, sipstats, bars5, L):
+    """At 9:45: the 10 strongest F&O stocks each way with what can only be read live (futures OI build-up,
+    futures premium over the share price, the order book), to be scored at 3:15 and judged after some weeks."""
+    oi = SIGX.get("oi") or {}
+    rows = []
+    for isin, x in (day or {}).items():
+        s = by_isin.get(isin)
+        st = (sipstats or {}).get(s) or {}
+        if not s or s not in oi or not st.get("avg_range") or not x.get("c") or not st.get("atr"):
+            continue
+        sc = strength(x["o"], x["h"], x["l"], x["c"], st["avg_range"])
+        if sc:
+            rows.append((abs(sc), sc, s, isin, x, st))
+    rows.sort(key=lambda r: -r[0])
+    pick = [r for r in rows if r[1] > 0][:10] + [r for r in rows if r[1] < 0][:10]
+    if not pick:
+        return
+    bk = book(["NSE_EQ|" + r[3] for r in pick])
+    out = []
+    for _, sc, s, isin, x, st in pick:
+        side = "buy" if sc > 0 else "sell"
+        f = oi.get(s) or {}
+        b = bk.get(isin)
+        row = {"s": s, "side": side, "score": sc, "entry": x["c"], "atr": round(st["atr"], 2),
+               "fut": f.get("label"), "oi_chg": f.get("oi_chg"), "verdict": verdict(side, f.get("label"))["v"],
+               "basis": round((f["fut_ltp"] / x["c"] - 1) * 100, 3) if f.get("fut_ltp") else None,
+               "book_buy": round(b[0] / (b[0] + b[1]), 3) if b and (b[0] + b[1]) else None}
+        try:
+            got = signals_for(s, side, bars5.get(s) or [], sipstats, info)
+            if got:
+                row["checks"] = {c["name"]: c["ok"] for c in got[0]["checks"]}
+        except Exception:  # noqa: BLE001
+            pass
+        out.append(row)
+    doc["fwd"] = {"date": L.now_ist().date().isoformat(), "time": L.now_ist().strftime("%H:%M"), "at": int(time.time()), "rows": out}
+    L.log("Forward test: recorded %d stocks at %s" % (len(out), doc["fwd"]["time"]))
+
+
+def forward_finish(doc, bars5, L):
+    """At 3:15: what each recorded stock did (stop 0.35 x ATR, else out at 3:15), saved to data/forward.json."""
+    fw = doc.get("fwd") or {}
+    if not fw.get("rows") or fw.get("done"):
+        return
+    from .signaltest import money
+    for r in fw["rows"]:
+        bars = [b for b in bars5.get(r["s"]) or [] if b["t"] >= fw["at"] - 60]
+        s_ = 1 if r["side"] == "buy" else -1
+        stop = r["entry"] - s_ * 0.35 * r["atr"]
+        x = None
+        for b in bars:
+            if (b["l"] <= stop) if s_ > 0 else (b["h"] >= stop):
+                x = stop
+                break
+        if x is None and bars:
+            x = bars[-1]["c"]
+        m = money(r["side"], r["entry"], x) if x else None
+        r["exit"], r["net"] = x, (m or {}).get("net")
+    fw["done"] = True
+    try:
+        hist = json.load(open(FWD_FILE))
+    except (OSError, ValueError):
+        hist = {"about": "Forward test: the 10 strongest F&O stocks each way at 9:45 with futures OI build-up, futures premium "
+                         "and the order book, and what each did by 3:15 (stop 0.35 x ATR, Rs 10,000, after charges).", "days": []}
+    hist["days"] = [d for d in hist["days"] if d.get("date") != fw["date"]] + [{k: fw[k] for k in ("date", "time", "rows")}]
+    hist["days"] = hist["days"][-160:]
+    with open(FWD_FILE, "w") as fh:
+        json.dump(hist, fh, separators=(",", ":"))
+    L.log("Forward test: %s scored (%d stocks), %d days so far" % (fw["date"], len(fw["rows"]), len(hist["days"])))
 
 
 def market_extras(doc, day, by_isin, info, sipstats, prev, bars5, oi, flow_every=300):
@@ -622,6 +721,12 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
     doc.update(mode="real-time", poll_seconds=POLL)
     while True:
         n = L.now_ist()
+        if n.time() >= datetime.time(15, 16) and (doc.get("fwd") or {}).get("rows") and not doc["fwd"].get("done"):
+            try:
+                forward_finish(doc, bars5, L)
+                L.write_live(doc)
+            except Exception as e:  # noqa: BLE001
+                L.log("Forward test scoring failed: %s" % e)
         if n >= until or n.time() >= datetime.time(15, 20):
             break
         t0 = time.time()
@@ -634,6 +739,12 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
                 ddb = batch_day(keys)
                 market_ctx(ddb, by_isin, info, sipstats)
                 board_pick(doc, ddb, by_isin, info, sipstats, L, bars5=bars5)
+                try:
+                    if fut and not SIGX.get("oi"):
+                        SIGX["oi"] = fno.live(fut, UP)
+                    forward_record(doc, ddb, by_isin, info, sipstats, bars5, L)
+                except Exception as e:  # noqa: BLE001
+                    L.log("Forward test record failed: %s" % e)
                 changed = True
             except Exception as e:  # noqa: BLE001
                 L.log("Board pick failed: %s" % e)
@@ -647,6 +758,7 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
                 refresh_nifty(L, today)
                 market_ctx(dd, by_isin, info, sipstats)
                 oi = fno.live(fut, UP) if fut else {}
+                SIGX["oi"] = oi
                 doc["board"] = board(dd, by_isin, info, sipstats, prev, oi)
                 market_extras(doc, dd, by_isin, info, sipstats, prev, bars5, oi)
                 changed = True

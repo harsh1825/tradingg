@@ -96,7 +96,7 @@ def live(fut, token):
             pc = (v["last_price"] / f["prev_close"] - 1) * 100
             oc = (v["oi"] / f["prev_oi"] - 1) * 100
             lab = LABELS.get((1 if pc >= 0 else -1, 1 if oc >= 0 else -1))
-            out[s] = {"label": lab, "oi_chg": round(oc, 1), "price_chg": round(pc, 2), "oi": v["oi"]}
+            out[s] = {"label": lab, "oi_chg": round(oc, 1), "price_chg": round(pc, 2), "oi": v["oi"], "fut_ltp": v["last_price"]}
     return out
 
 
