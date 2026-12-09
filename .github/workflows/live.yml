@@ -2,9 +2,9 @@ name: Tradingg live
 
 on:
   schedule:
-    - cron: "35 3 * * 1-5"    # 9:05 AM IST: live trade finder, morning half (until 12:10)
-    - cron: "37 6 * * 1-5"    # 12:07 PM IST: afternoon half (until 3:20; waits for the morning half to finish)
-    - cron: "50 3 * * 1-5"    # 9:20 AM IST: backup in case GitHub skips the 9:05 start (waits if the first is running)
+    - cron: "5 2 * * 1-5"     # 7:35 AM IST: starts the day (waits until 8:50); backups below, as GitHub starts them late
+    - cron: "35 3 * * 1-5"    # 9:05 AM IST
+    - cron: "37 6 * * 1-5"    # 12:07 PM IST
   workflow_dispatch:
     inputs:
       until:
@@ -34,24 +34,40 @@ jobs:
           path: .cache
           key: charts-live-${{ github.run_id }}
           restore-keys: charts-
-      - name: Find live trades every 5 minutes
+      # GitHub starts scheduled runs late (sometimes 16 hours late) and stops any run after 6 hours, so the
+      # finder relays itself: a run that starts outside market hours waits (up to 5 h), then starts a fresh run;
+      # a market run stops before its 6 hours are up and starts the next one; the last one of the day starts
+      # the evening run and a run that waits for tomorrow morning.
+      - name: Find live trades (or wait for the market and relay)
         continue-on-error: true
         env:
           UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          UNTIL="${{ github.event.inputs.until }}"
-          if [ -z "$UNTIL" ]; then
-            if [ "${{ github.event.schedule }}" = "35 3 * * 1-5" ]; then UNTIL=12:10; else UNTIL=15:20; fi
-          fi
-          python -m engine.run live --until "$UNTIL"
-      - name: Start the evening run (backup for GitHub's unreliable 3:40 PM schedule)
-        if: always()
-        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          T0=$(date +%s)
+          UNTIL="${{ github.event.inputs.until }}"; [ -z "$UNTIL" ] && UNTIL=15:20
+          NOW=$(TZ=Asia/Kolkata date +%H%M)
+          if [ "$NOW" -lt 0850 ] || [ "$NOW" -gt 1525 ]; then
+            if [ "$NOW" -lt 0850 ]; then TARGET=$(TZ=Asia/Kolkata date -d "today 08:50" +%s); else TARGET=$(TZ=Asia/Kolkata date -d "tomorrow 08:50" +%s); fi
+            WAIT=$(( TARGET - $(date +%s) )); [ "$WAIT" -gt 18000 ] && WAIT=18000; [ "$WAIT" -lt 0 ] && WAIT=0
+            echo "Outside market hours: waiting $((WAIT/60)) min, then handing over to a fresh run"
+            sleep "$WAIT"
+            gh workflow run live.yml -f until="$UNTIL"
+            touch .relay
+            exit 0
+          fi
+          LIMIT=$(TZ=Asia/Kolkata date -d "@$(( T0 + 330*60 ))" +%H:%M)
+          STOP="$UNTIL"; if [[ "$LIMIT" < "$UNTIL" ]]; then STOP="$LIMIT"; fi
+          echo "Market run until $STOP (asked for $UNTIL)"
+          python -m engine.run live --until "$STOP" || true
+          if [ -f .nomarket ]; then echo "No market today: relay stops"; exit 0; fi
+          if [ "$STOP" != "$UNTIL" ]; then gh workflow run live.yml -f until="$UNTIL"; touch .relay; exit 0; fi
           H=$(TZ=Asia/Kolkata date +%H%M)
-          if [ "$H" -ge 1515 ]; then gh workflow run tradingg.yml -f mode=evening || true; fi
+          if [ "$H" -ge 1515 ]; then
+            gh workflow run tradingg.yml -f mode=evening || true      # the evening run (GitHub's 3:40 PM schedule is unreliable)
+            gh workflow run live.yml -f until=15:20 || true            # a run that waits for tomorrow morning
+          fi
       - name: Save the day
         run: |
           git config user.name "tradingg-bot"

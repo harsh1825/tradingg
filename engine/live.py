@@ -309,6 +309,7 @@ def run(a):
     ok, why = entry.trading_day(today)
     if not ok:
         log("No market today (%s)" % why)
+        open(".nomarket", "w").write(why)                  # the workflow then stops its daily relay
         return 0
     until = datetime.datetime.combine(today, datetime.time(*map(int, a.until.split(":"))))
     rows, isin = market.universe(log)
