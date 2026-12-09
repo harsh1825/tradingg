@@ -8,6 +8,7 @@ right/wrong and ₹ per amount build up as the day goes. Nothing is ever placed 
 """
 
 import base64
+import sys
 import datetime
 import json
 import os
@@ -75,7 +76,47 @@ def read_live():
 SHA = {"v": None}
 
 
+def read_file(name):
+    """(object, sha) of a JSON file on the live branch (or the local cache when testing)."""
+    if not (REPO and TOKEN):
+        p = os.path.join(ROOT, ".cache", name)
+        return (json.load(open(p)), None) if os.path.exists(p) else (None, None)
+    try:
+        doc = gh("GET", "contents/%s?ref=%s" % (name, BRANCH))
+        return json.loads(base64.b64decode(doc["content"]).decode()), doc["sha"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, None
+        raise
+
+
+def write_file(name, obj, sha, message):
+    """Save a JSON file on the live branch; returns its new sha."""
+    text = json.dumps(obj, separators=(",", ":"))
+    if not (REPO and TOKEN):
+        os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)
+        open(os.path.join(ROOT, ".cache", name), "w").write(text)
+        return None
+    for attempt in range(3):
+        try:
+            body = {"message": message, "content": base64.b64encode(text.encode()).decode(), "branch": BRANCH}
+            if sha:
+                body["sha"] = sha
+            return gh("PUT", "contents/" + name, body)["content"]["sha"]
+        except urllib.error.HTTPError as e:
+            if e.code in (409, 422):
+                sha = (read_file(name)[1] or None)
+                continue
+            raise
+    return sha
+
+
 def write_live(doc):
+    try:
+        from . import autosim
+        autosim.attach(doc, sys.modules[__name__])        # the auto-trader books the tested pick and adds its summary
+    except Exception as e:  # noqa: BLE001
+        log("Auto-trader failed: %s" % e)
     text = json.dumps(doc, separators=(",", ":"))
     if not (REPO and TOKEN):
         os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)

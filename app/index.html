@@ -522,7 +522,7 @@ async function pollLive(){try{const h={Accept:"application/vnd.github.raw+json"}
   if(r.status===304){L.at=new Date();L.err=null;return}
   if(!r.ok&&RAW){r=await fetch(RAW+"?v="+Date.now(),{cache:"no-store"});L.etag=null}
   if(!r.ok)throw new Error("HTTP "+r.status);
-  if(r.url.startsWith("https://api.github.com"))L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null}catch(e){L.err=String(e.message||e)}}
+  if(r.url.startsWith("https://api.github.com"))L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null;try{autoApply()}catch(e){}}catch(e){L.err=String(e.message||e)}}
 function istNow(){return new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000)}
 function marketHours(){const n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.getDay();return d>0&&d<6&&m>=9*60+10&&m<=15*60+30}
 setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},15000);
@@ -671,7 +671,7 @@ function simTick(){const nowS=Math.floor(Date.now()/1000);let ch=false;const n=i
     if(m>=15*60+15){o.status="cancelled";o.why="3:15 square-off";ch=true;continue}
     if(o.type==="limit"&&(L?px<=o.limit:px>=o.limit)){openPos(o,L?Math.min(px,o.limit):Math.max(px,o.limit),nowS,"limit");ch=true}
     else if(o.type==="stop"&&(L?px>=o.trigger:px<=o.trigger)){openPos(o,px,nowS,"stop order");ch=true}}
-  for(const p of [...W.pos]){const px=LT.p[p.symbol];if(!px||Date.now()-LT.t[p.symbol]>20000||nowS-p.entry_ts<3)continue;const L=p.side==="buy";
+  for(const p of [...W.pos]){if(p.auto_id)continue;const px=LT.p[p.symbol];if(!px||Date.now()-LT.t[p.symbol]>20000||nowS-p.entry_ts<3)continue;const L=p.side==="buy";
     if(m>=15*60+15){closePos(p,px,nowS,"3:15 square-off");ch=true}
     else if(p.sl&&(L?px<=p.sl:px>=p.sl)){closePos(p,px,nowS,"stop loss");ch=true}
     else if(p.tgt&&(L?px>=p.tgt:px<=p.tgt)){closePos(p,p.tgt,nowS,"target");ch=true}}
@@ -703,7 +703,7 @@ let W=simLoad();
 function simSave(){const c=coreStr(W);if(c!==CS.last&&(CS.ready||!syncOn())){W.saved=Date.now();CS.last=c;cloudPush()}try{localStorage.setItem(SIM_KEY,JSON.stringify(W))}catch(e){}}
 // ---------------------------------------------------------------- wallet sync: a private GitHub gist shared by your devices
 const CS={ready:false,id:null,etag:null,last:null,at:null,err:null,busy:false,timer:null,choice:null,msg:null};
-const CORE=["start","created","orders","pos","closed","seq"],GIST_FILE="tradingg-wallet.json",GIST_DESC="Tradingg simulator wallet (synced between your devices)";
+const CORE=["start","created","orders","pos","closed","seq","auto_on","auto_from"],GIST_FILE="tradingg-wallet.json",GIST_DESC="Tradingg simulator wallet (synced between your devices)";
 function coreOf(w){const o={};CORE.forEach(k=>o[k]=w[k]);return o}
 function coreStr(w){return JSON.stringify(coreOf(w))}
 CS.last=coreStr(W);
@@ -783,6 +783,28 @@ function available(){return balance()-marginUsed()}
 function fillPx(side,px){return side==="buy"?px*(1+C.slip/100):px*(1-C.slip/100)}
 function openPos(o,px,ts,how){const ef=fillPx(o.side,px);
   W.pos.push({id:W.seq++,symbol:o.symbol,side:o.side,qty:o.qty,entry:+ef.toFixed(2),entry_ts:ts,sl:o.sl||null,tgt:o.tgt||null,from:o.from||null,how});o.status="filled";o.fill=+ef.toFixed(2);o.fill_ts=ts}
+// ---------------------------------------------------------------- auto-trader: books the tested pick into this wallet
+// The live finder (on GitHub) takes the Board pick at 9:45 with Rs 10,000, its stop and the 3:15 exit, even when this
+// app is closed. Here those trades are booked into your own wallet, from the day the auto-trader was switched on,
+// at the server's prices and Groww charges. Both devices agree through wallet sync.
+function autoTs(date,hm){return Math.floor(Date.parse(`${date}T${hm||"09:45"}:00+05:30`)/1000)}
+const AUTO_WHY={stop:"stop loss hit",target:"target hit",time:"3:15 square-off",deadline:"3:15 square-off"};
+function autoApply(){const A=L.doc&&L.doc.auto;if(W.auto_on===undefined){W.auto_on=true;W.auto_from=todayIST();simSave()}
+  if(!A||!W.auto_on)return false;let ch=false;const from=W.auto_from,have=id=>W.closed.some(p=>p.auto_id===id);
+  for(const x of A.trades||[]){if(x.date<from||have(x.id)||!x.qty)continue;const p=W.pos.find(p=>p.auto_id===x.id);if(p)W.pos=W.pos.filter(q=>q!==p);
+    W.closed.push({id:p?p.id:W.seq++,symbol:x.symbol,side:x.side,qty:x.qty,entry:x.entry,entry_ts:autoTs(x.date,x.entry_time),sl:null,tgt:null,from:"Auto-trader · Board pick",how:"auto",auto_id:x.id,
+      exit:x.exit,exit_ts:autoTs(x.date,x.exit_time||"15:15"),why:AUTO_WHY[x.reason]||x.reason||"3:15 square-off",gross:+((x.net||0)+(x.charges||0)).toFixed(2),charges:x.charges||0,net:x.net,day:x.date});ch=true}
+  const day=L.doc.date||todayIST();
+  for(const o of A.open||[]){if(day<from||have(o.id)||W.pos.some(p=>p.auto_id===o.id)||!o.qty)continue;
+    if(available()<o.qty*o.entry/C.lev){W.auto_short=day;continue}
+    W.pos.push({id:W.seq++,symbol:o.symbol,side:o.side,qty:o.qty,entry:o.entry,entry_ts:autoTs(day,o.entry_time),sl:o.stop,tgt:null,from:"Auto-trader · Board pick",how:"auto",auto_id:o.id});ch=true}
+  if(ch)simSave();return ch}
+function autoCard(){const A=L.doc&&L.doc.auto,mine=W.closed.filter(p=>p.auto_id),op=W.pos.filter(p=>p.auto_id),net=mine.reduce((a,p)=>a+p.net,0),w=mine.filter(p=>p.net>0).length;
+  return `<div class="card" style="border-left:4px solid ${W.auto_on?"var(--green)":"var(--line)"}"><div class="row"><h3 style="margin:0">Auto-trader ${W.auto_on?'<span class="tag ok">ON</span>':'<span class="tag">OFF</span>'}</h3><button class="btn" data-autotoggle="1">${W.auto_on?"Turn off":"Turn on"}</button></div>
+   <div class="note" style="margin-top:6px">${W.auto_on?`Takes the tested Board pick into <b>this wallet</b> every market day at 9:45: ₹10,000, its stop, out at 3:15, Groww charges. It trades on GitHub even when this app is closed; your wallet books the trades when you open it. Started ${esc(fmtDay(W.auto_from))} from your balance then.`:"Off: your wallet won't take the Board pick by itself."}</div>
+   ${op.length?op.map(p=>`<div class="row" style="margin-top:8px"><span>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry}, stop ₹${p.sl}</span></span><span class="num ${cls(unreal(p))}">${sgn(unreal(p))}</span></div>`).join(""):""}
+   ${mine.length?`<div class="row" style="margin-top:8px"><span class="note">${mine.length} auto trade${mine.length>1?"s":""}, ${w} won</span><b class="num ${cls(net)}">${sgn(net)}</b></div>`:`<div class="note" style="margin-top:8px">No auto trades yet.${A&&A.skipped&&A.skipped.length&&A.skipped[A.skipped.length-1].date===todayIST()?" Today's pick was skipped: "+esc(A.skipped[A.skipped.length-1].why)+".":""}</div>`}
+   ${W.auto_short===todayIST()?`<div class="note neg" style="margin-top:6px">Not enough free money in the wallet for today's pick.</div>`:""}</div>`}
 function closePos(p,px,ts,why){const L=p.side==="buy",xf=fillPx(L?"sell":"buy",px);
   const buy=L?p.qty*p.entry:p.qty*xf,sell=L?p.qty*xf:p.qty*p.entry,ch=charges(buy,sell);
   W.pos=W.pos.filter(x=>x!==p);W.closed.push(Object.assign({},p,{exit:+xf.toFixed(2),exit_ts:ts,why,gross:+(sell-buy).toFixed(2),charges:+ch.total.toFixed(2),net:+(sell-buy-ch.total).toFixed(2),day:dayOf(p.entry_ts)}))}
@@ -795,7 +817,7 @@ function replay(symbol,cs){const nowS=Date.now()/1000;
       const L=o.side==="buy";
       if(o.type==="limit"&&(L?c.l<=o.limit:c.h>=o.limit))openPos(o,L?Math.min(o.limit,c.o):Math.max(o.limit,c.o),c.t,"limit");
       else if(o.type==="stop"&&(L?c.h>=o.trigger:c.l<=o.trigger))openPos(o,L?Math.max(o.trigger,c.o):Math.min(o.trigger,c.o),c.t,"stop order");}
-    for(const p of W.pos.filter(p=>p.symbol===symbol)){
+    for(const p of W.pos.filter(p=>p.symbol===symbol&&!p.auto_id)){
       if(c.t<p.entry_ts-p.entry_ts%60+60)continue;
       const L=p.side==="buy",sq=sqTs(dayOf(p.entry_ts));
       if(c.t>=sq){closePos(p,c.o,c.t,"3:15 square-off");continue}
@@ -886,7 +908,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
   const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
   const opn=W.orders.filter(o=>o.status==="open");
   const inPos=W.pos.reduce((a,p)=>a+p.qty*p.entry/C.lev,0),blocked=W.orders.filter(o=>o.status==="open").reduce((a,o)=>a+o.qty*(o.trigger||o.limit||o.ref)/C.lev,0),posPl=W.pos.reduce((a,p)=>a+unreal(p),0),cash=available();
-  return `<div class="card"><h3>Wallet balance</h3><div class="big num">${inr(cash)}</div>
+  return autoCard()+`<div class="card"><h3>Wallet balance</h3><div class="big num">${inr(cash)}</div>
    <div class="note">Money free to use now. When you buy or short, your share of the trade (the margin) leaves the wallet; it comes back with the profit or loss when you exit.</div>
    <table class="num" style="margin-top:8px"><tr><td>In stocks now</td><td>${inr(inPos)}${W.pos.length?` <span class="${cls(posPl)}">${posPl>=0?"+":"−"}${inr(Math.abs(posPl))}</span>`:""}</td></tr>
    ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}
@@ -991,14 +1013,16 @@ function marketTab(){const d=L.doc;if(!d){pollLive().then(()=>S.tab==="market"&&
   ${boardCard(d)}`}
 function marketRefresh(){if(S.tab!=="market"||$("#sheet").classList.contains("open"))return;const y=window.scrollY;$("#view").innerHTML=marketTab();window.scrollTo(0,y)}
 setInterval(async()=>{if(S.tab==="market"&&document.visibilityState==="visible"&&marketHours()){await pollLive();marketRefresh()}},20000);
+// the Simulator picks up the auto-trader's trades while it is open
+setInterval(async()=>{if(S.tab==="wallet"&&document.visibilityState==="visible"&&marketHours()){const n=W.closed.length+W.pos.length;await pollLive();if(W.closed.length+W.pos.length!==n&&!$("#sheet").classList.contains("open"))$("#view").innerHTML=simTab()}},30000);
 
 // ---------------------------------------------------------------- events
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt],[data-gsync]");
+  const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt],[data-gsync],[data-autotoggle]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
-  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet")simRefresh(true);if(S.tab==="invest")invPrices();if(S.tab==="market")pollLive().then(marketRefresh)}
+  if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet"){simRefresh(true);pollLive().then(()=>S.tab==="wallet"&&!$("#sheet").classList.contains("open")&&($("#view").innerHTML=simTab()))}if(S.tab==="invest")invPrices();if(S.tab==="market")pollLive().then(marketRefresh)}
   else if(t.dataset.refresh!==undefined){t.classList.add("spin");store("tab",S.tab);store("scroll",String(window.scrollY));
     try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update()}catch(err){}location.reload()}
   else if(t.dataset.more!==undefined){showSheet(`<div class="grab" data-close></div><h3>More</h3>${MORE.map(([k,l])=>`<button class="btn" style="width:100%;margin:6px 0;text-align:left" data-goto="${k}">${esc(l)}</button>`).join("")}<button class="btn" style="width:100%;margin-top:10px" data-close>Close</button>`)}
@@ -1007,6 +1031,7 @@ document.addEventListener("click",async e=>{
   else if(t.dataset.goto){S.tab=t.dataset.goto;closeSheet();view()}
   else if(t.dataset.tok!==undefined){const v=($("#tok_in")||{}).value||"";if(t.dataset.tok==="save"&&v.trim()){store("upx",v.trim());idb("put",v.trim());$("#panel").innerHTML=tokenSheet("Checking…");const ok=await ticks(tickSymbols());$("#panel").innerHTML=tokenSheet(ok?"Saved. Live prices are on. You won't need to paste it again.":"Upstox didn't accept it: "+(LT.err||""));niftyBar()}
     else if(t.dataset.tok==="remove"){try{localStorage.removeItem("tg_upx")}catch(err){}idb("del");LT.idb=null;LT.on=false;LT.p={};$("#panel").innerHTML=tokenSheet("Removed from this phone.")}}
+  else if(t.dataset.autotoggle){W.auto_on=!W.auto_on;if(W.auto_on)W.auto_from=todayIST();simSave();if(W.auto_on)autoApply();$("#view").innerHTML=simTab()}
   else if(t.dataset.gsync){const a=t.dataset.gsync;
     if(a==="save"){const v=(($("#gs_in")||{}).value||"").trim();if(!v){showSheet(syncSheet("Paste the key first."));return}
       showSheet(syncSheet("Checking the key with GitHub…"));try{const m=await cloudSetup(v);showSheet(syncSheet(m||undefined))}catch(err){showSheet(syncSheet(String(err.message||err)))}}
@@ -1061,7 +1086,7 @@ async function boot(){if(syncOn())await Promise.race([cloudPull(),new Promise(r=
   [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest,S.sigt,S.lf]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json"),safe("data/signaltest.json"),safe("data/live_filters.json")]);
   S.index=S.index||{days:[]};S.pidx=S.pidx||{days:[]};
   const days=(S.index.days||[]).map(x=>x.date).sort().reverse(),pdays=(S.pidx.days||[]).map(x=>x.date).sort().reverse();
-  if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);view();
+  if(days.length)await loadDay(days[0]);if(pdays.length)await loadPicks(pdays[0]);if(!L.doc)await pollLive();view();
   {const y=+(store("scroll")||0);if(y){window.scrollTo(0,y);store("scroll","0")}}
   if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());if(S.tab==="invest")invPrices();
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
