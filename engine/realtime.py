@@ -505,8 +505,8 @@ def sip_pick(doc, syms, bars5, sipstats, info, L):
         risk = round(SIP["k_atr"] * atr, 2)
         nfo = info.get(s, {})
         t = {"id": "%s-sip-%d" % (s[:-3], b0["t"]), "n": len(doc["trades"]) + 1, "symbol": s, "name": nfo.get("name", s[:-3]),
-             "industry": nfo.get("industry", ""), "setup": "stocks_in_play", "tested": True,
-             "setup_name": "Stocks in Play: opening-range breakout (passed the year test)",
+             "industry": nfo.get("industry", ""), "setup": "stocks_in_play", "tested": False, "watch_only": True,
+             "setup_name": "Stocks in Play: opening-range breakout (watch only: did not hold up on the wider stock list)",
              "why": "Its first 5 minutes traded %.1f× its usual volume (the most unusual in the Nifty 500 today). The first candle was %s, so %s %s its %s of ₹%s"
                     % (rv, "green" if Lg else "red", "buy" if Lg else "short", "above" if Lg else "below", "high" if Lg else "low",
                        b0["h"] if Lg else b0["l"]),
@@ -580,7 +580,7 @@ def board_pick(doc, day, by_isin, info, sipstats, L, at=None, bars5=None):
         nfo = info.get(s, {})
         t = {"id": "%s-board-%d" % (s[:-3], int(now)), "n": len(doc["trades"]) + 1, "symbol": s, "name": nfo.get("name", s[:-3]),
              "industry": nfo.get("industry", ""), "setup": "board_pick", "tested": True,
-             "setup_name": "Board pick: strongest stock at 9:45 (passed the year test)",
+             "setup_name": "Board pick: strongest stock at 9:45 with market breadth on its side (passed the year tests)",
              "why": "At 9:45 it had moved %.2f× its usual daily range %s since the open, in one clear direction: the strongest in the Nifty 500"
                     % (abs(sc), "up" if Lg else "down"),
              "side": side, "signal_price": round(lp, 2), "risk": risk, "stop": I.tick(lp - risk if Lg else lp + risk), "target": None,

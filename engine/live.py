@@ -299,6 +299,16 @@ def market_base(cache, today):
         out["signaltest"] = {"to": st.get("to"), "days": st.get("days")}
     except (OSError, ValueError):
         pass
+    try:
+        # data/live_filters.json, when present, decides: single filters that helped in both halves of the year on the
+        # 200 most-traded stocks AND on the 481-stock list (the automatic first-half choice of combinations overfitted)
+        lf = json.load(open(os.path.join(os.path.dirname(TEST), "live_filters.json")))
+        for m in ("board1", "sip2"):
+            if m in lf:
+                out["filters"][m] = (lf[m] or {}).get("filters") or []
+        out["live_filters"] = lf.get("decided")
+    except (OSError, ValueError):
+        pass
     return out
 
 

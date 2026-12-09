@@ -1,0 +1,38 @@
+{
+ "decided": "2026-12-09",
+ "from": "2025-12-30",
+ "to": "2026-12-09",
+ "why": "Single filters only, kept when they helped in both halves of the year on the 200 most-traded stocks AND on all 481 stocks. The automatic first-half choice of combinations overfitted (it failed on the 481 list).",
+ "board1": {
+  "filters": [
+   "breadth with the trade"
+  ],
+  "test_481": {
+   "net": 36960,
+   "trades": 233,
+   "win_rate": 34.8,
+   "profit_factor": 1.41,
+   "max_drawdown": 9331,
+   "h1": 18229,
+   "h2": 18732
+  },
+  "test_200": {
+   "net": 19911,
+   "trades": 229,
+   "win_rate": 36.2,
+   "profit_factor": 1.25,
+   "max_drawdown": 10467,
+   "h1": 10122,
+   "h2": 9789
+  },
+  "plain_481": 2143,
+  "plain_200": 14046
+ },
+ "sip2": {
+  "filters": [],
+  "watch_only": true,
+  "plain_481": -62135,
+  "plain_200": 1649,
+  "note": "No filter made Stocks in Play profitable on the 481-stock list, so it is shown as watch-only."
+ }
+}
