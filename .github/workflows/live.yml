@@ -54,6 +54,10 @@ jobs:
             echo "Outside market hours: waiting $((WAIT/60)) min, then handing over to a fresh run"
             sleep "$WAIT"
             gh workflow run live.yml -f until="$UNTIL"
+            # the morning check (news for today's picks and the Invest list), when this hand-over reaches 8:50
+            if [ "$(TZ=Asia/Kolkata date +%H%M)" -ge 0845 ] && [ "$(TZ=Asia/Kolkata date +%H%M)" -lt 0915 ]; then
+              gh workflow run tradingg.yml -f mode=morning || true
+            fi
             touch .relay
             exit 0
           fi

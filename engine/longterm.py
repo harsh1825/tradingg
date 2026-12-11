@@ -484,6 +484,30 @@ def run(a, news_get=None):
     return 0
 
 
+def morning(news_get):
+    """Before 9:15: re-check each Invest pick with the overnight news and results dates. A pick with results or a
+    board meeting due, or with clearly bad news overnight, is marked "skip today" (the levels never change)."""
+    if not news_get:
+        return 0
+    try:
+        doc = json.load(open(OUT))
+    except (OSError, ValueError):
+        log("No Invest list yet")
+        return 0
+    n = 0
+    for p in doc.get("picks", []):
+        items, results, sent = news_get(p["symbol"], p.get("name", p["symbol"]))
+        p["news"], p["news_score"], p["results_due"] = items[:5], sent, bool(results)
+        p["skip_today"] = ("Results or a board meeting is due: wait until after it" if results else
+                           "Clearly bad news overnight: wait a day and check again" if sent <= -2 else None)
+        n += bool(p["skip_today"])
+    doc["morning_checked_at"] = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(OUT, "w") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    log("Invest: morning check done, %d of %d picks to skip today" % (n, len(doc.get("picks", []))))
+    return 0
+
+
 # ---------------------------------------------------------------- the 5-year test (technical part)
 
 def test(a):
@@ -651,4 +675,212 @@ def test(a):
             log("%-55s CAGR %s%%  total %s%%  max drawdown %s%%  trades %s  win %s%%" % (
                 x["label"], x["cagr"], x["total_pct"], x["max_drawdown_pct"], x.get("trades"), x.get("win_rate")))
     log("Saved %s in %.0f min" % (TEST, (time.time() - t0) / 60))
+    return 0
+
+
+# ---------------------------------------------------------------- the lab: which changes make the Invest list better?
+
+LAB = os.path.join(DATA, "investlab.json")
+
+
+def lab(a):
+    """Try improvements to the Invest rules on the same daily candles, one idea at a time, then the best ones
+    together. Chosen on the FIRST half of the period, judged on the SECOND half (never seen when choosing)."""
+    t0 = time.time()
+    rows, _ = market.universe(log)
+    ind = {r["symbol"]: r.get("industry") or "Other" for r in rows}
+    syms = [r["symbol"] for r in rows if r["symbol"] in market.ISIN]
+    if a.limit:
+        syms = syms[:a.limit]
+    daily = update_daily(syms)
+    ntxt, _ = market.fetch_upstox(config.NIFTY, "%dd" % int(5.2 * 365), "1d")
+    nifty = bars_of(ntxt) if ntxt else []
+    days = sorted({b[0] for s in daily.values() for b in s})
+    idx = {s: {b[0]: i for i, b in enumerate(bars)} for s, bars in daily.items()}
+    nclose = {b[0]: b[4] for b in nifty}
+    ndays = [b[0] for b in nifty]
+    nma = {}
+    for i in range(len(nifty)):
+        c = [b[4] for b in nifty[max(0, i - 199):i + 1]]
+        nma[ndays[i]] = (sum(c) / len(c), sum(c[-100:]) / len(c[-100:]), sum(c[-50:]) / len(c[-50:]))
+    starts = {"monthly": [], "fortnightly": [], "weekly": []}
+    for i in range(260, len(days)):
+        if days[i][:7] != days[i - 1][:7]:
+            starts["monthly"].append(i)
+        d0 = datetime.date.fromisoformat(days[i])
+        d1 = datetime.date.fromisoformat(days[i - 1])
+        if d0.isocalendar()[1] != d1.isocalendar()[1]:
+            starts["weekly"].append(i)
+            if d0.isocalendar()[1] % 2 == 0:
+                starts["fortnightly"].append(i)
+    first = starts["monthly"][0]
+    half = first + (len(days) - first) // 2
+    TC = {}
+
+    def techs(di):
+        """tech() for every liquid stock with bars up to the session before days[di] (cached)."""
+        if di not in TC:
+            out = []
+            for s, bars in daily.items():
+                j = idx[s].get(days[di - 1])
+                if j is None or j < 259:
+                    continue
+                t = tech(bars[:j + 1])
+                if t and t["checks"]["liquid"] and t["checks"]["affordable"]:
+                    c = [b[4] for b in bars[j - 252:j + 1]]
+                    rets = [c[k] / c[k - 1] - 1 for k in range(1, len(c))]
+                    m = sum(rets) / len(rets)
+                    t["vol"] = (sum((x - m) ** 2 for x in rets) / len(rets)) ** 0.5 * (252 ** 0.5)
+                    out.append({"symbol": s, "t": t})
+            rank_tech(out)
+            TC[di] = out
+        return TC[di]
+
+    RANKS = {
+        "current blend (3/6/12 months + checks)": lambda r: r["tech_score"],
+        "12-month strength, skipping the last month": lambda r: r["t"]["r12"],
+        "6-month strength": lambda r: r["t"]["r6"],
+        "strength per unit of risk (blend / volatility)": lambda r: (0.2 * r["t"]["r3"] + 0.4 * r["t"]["r6"] + 0.4 * r["t"]["r12"]) / max(0.1, r["t"]["vol"]),
+        "closest to the 52-week high": lambda r: r["t"]["close"] / r["t"]["hi52"],
+    }
+    MARKET = {
+        "always": lambda d: True,
+        "only when Nifty is above its 200-day average": lambda d: d in nma and nclose.get(d, 0) > nma[d][0],
+        "only when Nifty's 50-day is above its 200-day": lambda d: d in nma and nma[d][2] > nma[d][0],
+    }
+
+    def simulate(o, lo, hi):
+        """o: rank, market, exit ('target' | 'trail' | 'rotate'), cadence, sector_cap. Days lo..hi-1."""
+        cash, open_, closed, curve = float(CAPITAL), [], [], []
+        when = set(starts[o["cadence"]])
+        rank = RANKS[o["rank"]]
+        for di in range(lo, hi):
+            d = days[di]
+            # exits on today's bar
+            for pos in list(open_):
+                j = idx[pos["s"]].get(d)
+                if j is None:
+                    continue
+                b = daily[pos["s"]][j]
+                pos["last"] = b[4]
+                px = None
+                if b[3] <= pos["stop"]:
+                    px, why = min(b[1], pos["stop"]), "stop"
+                elif o["exit"] == "target" and b[2] >= pos["target"]:
+                    px, why = max(b[1], pos["target"]), "target"
+                elif di - pos["di"] >= (HOLD_DAYS if o["exit"] == "target" else 126):
+                    px, why = b[4], "time"
+                if px is not None:
+                    sell = pos["q"] * px
+                    cash += sell - charges(0, sell)
+                    closed.append({"net": sell - charges(0, sell) - pos["cost"], "why": why, "days": di - pos["di"]})
+                    open_.remove(pos)
+                elif o["exit"] == "trail":
+                    pos["stop"] = max(pos["stop"], b[4] - 3 * pos["atr"])
+            if di in when:
+                ranked = [r for r in techs(di) if r["t"]["checks"]["trend"] and r["t"]["checks"]["above_50"] and r["t"]["checks"]["not_stretched"]]
+                ranked.sort(key=lambda r: -rank(r))
+                if o["exit"] == "rotate":             # sell what is no longer among the 20 strongest, at today's open
+                    keep = {r["symbol"] for r in ranked[:20]}
+                    for pos in list(open_):
+                        if pos["s"] not in keep:
+                            j = idx[pos["s"]].get(d)
+                            if j is None:
+                                continue
+                            sell = pos["q"] * daily[pos["s"]][j][1]
+                            cash += sell - charges(0, sell)
+                            closed.append({"net": sell - charges(0, sell) - pos["cost"], "why": "rotated", "days": di - pos["di"]})
+                            open_.remove(pos)
+                if MARKET[o["market"]](days[di - 1]):
+                    held = {p["s"] for p in open_}
+                    secs = {}
+                    for p in open_:
+                        secs[ind.get(p["s"], "Other")] = secs.get(ind.get(p["s"], "Other"), 0) + 1
+                    free = SLOTS - len(open_)
+                    eq = cash + sum(p["q"] * p.get("last", p["e"]) for p in open_)
+                    for r in ranked:
+                        if free <= 0:
+                            break
+                        s = r["symbol"]
+                        if s in held or (o["sector_cap"] and secs.get(ind.get(s, "Other"), 0) >= o["sector_cap"]):
+                            continue
+                        j = idx[s].get(d)
+                        if j is None:
+                            continue
+                        op = daily[s][j][1]
+                        if op > r["t"]["close"] * 1.02:
+                            continue
+                        q = int(min(cash, eq / SLOTS) // op)
+                        if q < 1:
+                            continue
+                        pl = plan(r["t"])
+                        cost = q * op + charges(q * op, 0)
+                        if cost > cash:
+                            continue
+                        cash -= cost
+                        open_.append({"s": s, "q": q, "e": op, "cost": cost, "di": di, "stop": pl["stop"], "atr": r["t"]["atr"] or op * 0.02,
+                                      "target": op + TARGET_R * (op - pl["stop"]) if op > pl["stop"] else pl["target"]})
+                        held.add(s)
+                        secs[ind.get(s, "Other")] = secs.get(ind.get(s, "Other"), 0) + 1
+                        free -= 1
+            curve.append([d, cash + sum(p["q"] * p.get("last", p["e"]) for p in open_)])
+        final = curve[-1][1]
+        yrs = len(curve) / 248
+        peak = dd = 0
+        by_year = {}
+        for d, v in curve:
+            peak = max(peak, v)
+            dd = max(dd, 1 - v / peak)
+            by_year.setdefault(d[:4], [v, v])
+            by_year[d[:4]][1] = v
+        return {"cagr": round(100 * ((final / CAPITAL) ** (1 / yrs) - 1), 1), "total_pct": round(100 * (final / CAPITAL - 1), 1),
+                "max_drawdown_pct": round(100 * dd, 1), "trades": len(closed),
+                "win_rate": round(100 * sum(1 for c in closed if c["net"] > 0) / len(closed), 1) if closed else None,
+                "years": {y: round(100 * (v[1] / v[0] - 1), 1) for y, v in by_year.items()}}
+
+    def nifty_on(lo, hi):
+        ds = [d for d in days[lo:hi] if d in nclose]
+        n0, n1 = nclose[ds[0]], nclose[ds[-1]]
+        return round(100 * ((n1 / n0) ** (248 / len(ds)) - 1), 1)
+
+    base = {"rank": "current blend (3/6/12 months + checks)", "market": "always", "exit": "target", "cadence": "monthly", "sector_cap": 0}
+    tried = []
+
+    def run_one(o, label):
+        h1, h2, full = simulate(o, first, half), simulate(o, half, len(days)), simulate(o, first, len(days))
+        tried.append({"label": label, "opts": dict(o), "h1": h1, "h2": h2, "full": full})
+        log("  %-62s 1st half CAGR %5s%% | 2nd half %5s%% | full %5s%%, worst dip %s%%, %s trades" % (
+            label[:62], h1["cagr"], h2["cagr"], full["cagr"], full["max_drawdown_pct"], full["trades"]))
+        return tried[-1]
+
+    log("Invest lab: %d stocks, %s to %s; halves split at %s. Nifty: 1st half %s%%/yr, 2nd half %s%%/yr" % (
+        len(daily), days[first], days[-1], days[half], nifty_on(first, half), nifty_on(half, len(days))))
+    b = run_one(base, "today's rules")
+    for k, vals in (("rank", list(RANKS)), ("market", list(MARKET)), ("exit", ["trail", "rotate"]),
+                    ("cadence", ["fortnightly", "weekly"]), ("sector_cap", [2])):
+        for v in vals:
+            if v == base[k]:
+                continue
+            o = dict(base)
+            o[k] = v
+            run_one(o, "%s: %s" % (k, {"trail": "no target, trailing stop 3x ATR, up to 6 months",
+                                       "rotate": "no target, sell when it drops out of the 20 strongest"}.get(v, v)))
+    # the best change per idea on the FIRST half only, then all of them together
+    best = dict(base)
+    for k in ("rank", "market", "exit", "cadence", "sector_cap"):
+        cands = [x for x in tried if all(x["opts"][kk] == base[kk] for kk in base if kk != k)]
+        top = max(cands, key=lambda x: x["h1"]["cagr"])
+        if top["h1"]["cagr"] > b["h1"]["cagr"]:
+            best[k] = top["opts"][k]
+    comb = run_one(best, "best of each idea on the 1st half, together")
+    verdict = {"opts": best, "h2_cagr": comb["h2"]["cagr"], "base_h2_cagr": b["h2"]["cagr"], "nifty_h2_cagr": nifty_on(half, len(days)),
+               "better": comb["h2"]["cagr"] > b["h2"]["cagr"] and comb["full"]["max_drawdown_pct"] <= b["full"]["max_drawdown_pct"] + 3}
+    log("Chosen on the 1st half: %s -> 2nd half %s%%/yr vs today's rules %s%%/yr and Nifty %s%%/yr: %s" % (
+        best, comb["h2"]["cagr"], b["h2"]["cagr"], verdict["nifty_h2_cagr"], "BETTER" if verdict["better"] else "not better"))
+    doc = {"generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "from": days[first], "to": days[-1],
+           "split": days[half], "stocks": len(daily), "nifty_h1": nifty_on(first, half), "nifty_h2": nifty_on(half, len(days)),
+           "nifty_full": nifty_on(first, len(days)), "tried": tried, "verdict": verdict}
+    with open(LAB, "w") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    log("Saved %s in %.0f min" % (LAB, (time.time() - t0) / 60))
     return 0

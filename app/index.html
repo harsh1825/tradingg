@@ -470,7 +470,7 @@ function invCard(p,i){return `<div class="card pick" data-inv="${esc(p.symbol)}"
    <table class="num" style="margin-top:8px"><tr><td>Buy up to</td><td><b>₹${p.plan.buy_up_to}</b></td></tr><tr><td>Stop loss</td><td class="neg">₹${p.plan.stop} (−${p.plan.stop_pct}%)</td></tr>
    <tr><td>Target</td><td class="pos">₹${p.plan.target} (+${p.plan.target_pct}%)</td></tr><tr><td>Hold</td><td>up to 3 months</td></tr>
    <tr><td>Shares for ₹5k / ₹10k / ₹20k</td><td>${p.qty["5000"]} / ${p.qty["10000"]} / ${p.qty["20000"]}</td></tr></table>
-   <div style="margin-top:8px">${p.fund_score!=null?`<span class="tag">fundamentals ${p.fund_score}%</span>`:""}<span class="tag">strength ${p.rs}/100</span>${p.setups.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}${p.results_due?'<span class="tag warn">results due</span>':""}</div></div>`}
+   <div style="margin-top:8px">${p.fund_score!=null?`<span class="tag">fundamentals ${p.fund_score}%</span>`:""}<span class="tag">strength ${p.rs}/100</span>${p.setups.map(x=>`<span class="tag">${esc(x)}</span>`).join("")}${p.results_due?'<span class="tag warn">results due</span>':""}</div>${p.skip_today?`<div class="tag warn" style="margin-top:6px;white-space:normal">⏸ Skip today: ${esc(p.skip_today)}</div>`:""}</div>`}
 function invDetail(p){const f=p.fund||{},pc=x=>x==null?"–":(x>0?"+":"")+x+"%";
   return `<div class="grab" data-close></div><div><b style="font-size:20px">${esc(sym(p.symbol))}</b><div class="note">${esc(p.name)}${p.industry?" · "+esc(p.industry):""}</div></div>
   <div class="card" style="margin-top:12px">${yearChart(p)}<div class="note">Last year of closing prices with the stop and the target.</div></div>

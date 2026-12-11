@@ -332,8 +332,14 @@ def run_morning(a):
     """Before 9:15: re-check overnight headlines for today's picks (levels never change)."""
     day = today_ist()
     path = picks_path(day)
+    try:                                       # Invest: overnight news and results dates for the 1-3 month list
+        from . import longterm
+        longterm.morning(invest_news(a))
+    except Exception as e:  # noqa: BLE001
+        log("Invest morning check failed: %s" % e)
     if not os.path.exists(path) or a.offline:
         log("No picks for %s" % day)
+        rebuild()
         return 0
     doc = load_json(path)
     get = stock_news(market.universe(log)[0], day)
@@ -397,7 +403,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "signaltest", "classictest", "obtest"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "signaltest", "classictest", "obtest", "investlab"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -420,6 +426,9 @@ def main(argv=None):
     if a.mode == "news":
         stock_news(market.universe(log)[0], P.next_session(today_ist()) if entry.to_eastern(entry.utc_now()).time() >= datetime.time(15, 30) else today_ist())
         return 0
+    if a.mode == "investlab":
+        from . import longterm
+        return longterm.lab(a)
     if a.mode == "longterm":
         from . import longterm
         return longterm.run(a, invest_news(a))
