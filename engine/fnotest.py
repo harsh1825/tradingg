@@ -25,6 +25,7 @@ from . import market
 NIFTY = "NSE_INDEX|Nifty 50"
 VIX = "NSE_INDEX|India VIX"
 LOT = 65
+RATE = 0.065
 STRIKE_STEP = 50
 TOKEN = os.environ.get("UPSTOX_TOKEN", "")
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -74,6 +75,7 @@ def ncdf(x):
 def price(S, K, T, vol, cp):
     if T <= 0 or vol <= 0:
         return max(0.0, (S - K) if cp == "CE" else (K - S))
+    S = S * math.exp(RATE * T)          # forward price: the interest carry makes calls dearer than puts
     sd = vol * math.sqrt(T)
     d1 = (math.log(S / K) + 0.5 * sd * sd) / sd
     d2 = d1 - sd
@@ -230,11 +232,15 @@ def calibrate(days, nifty, vixm_by_day):
         contracts = json.loads(r.read().decode()).get("data") or []
     by = {(c["expiry"], c["strike_price"], c["instrument_type"]): c["instrument_key"] for c in contracts}
     rows = []
-    for d in days[-8:]:
+    for d in days[-10:]:
         bars = {b[0]: b for b in nifty.get(d, [])}
         if 45 not in bars or 285 not in bars:
             continue
-        exp = expiry_for(d)
+        listed = sorted({c["expiry"] for c in contracts if c.get("weekly") is not None})
+        exp_s = next((e for e in listed if e >= expiry_for(d).isoformat()), None)
+        if not exp_s:
+            continue
+        exp = datetime.date.fromisoformat(exp_s)
         S0 = bars[45][4]
         K = round(S0 / STRIKE_STEP) * STRIKE_STEP
         for cp in ("CE", "PE"):
