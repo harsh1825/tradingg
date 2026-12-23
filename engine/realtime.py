@@ -831,7 +831,7 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
         if sipstats:                                                    # strategy league (engine/league.py)
             try:
                 from . import league
-                changed |= bool(league.step(doc, L, bars5, last, sipstats, set(fut), today))
+                changed |= bool(league.step(doc, L, bars5, last, sipstats, set(fut), today, mins))
             except Exception as e:  # noqa: BLE001 - never stops the finder
                 L.log("League: %s" % e)
         if changed or now - last_write >= WRITE_EVERY:

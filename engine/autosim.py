@@ -21,8 +21,7 @@ STATE = {"ledger": None, "sha": None, "saved": None}
 
 def _new(today):
     return {"start": START, "amount": AMOUNT, "started": today, "trades": [], "skipped": [],
-            "about": "Auto-trader: takes the tested Board pick every market day with Rs %d, its stop and the 3:15 exit. "
-                     "Dummy money only." % AMOUNT}
+            "about": "Auto-trader: takes every trade of the skills' strategies with Rs %d each. Dummy money only." % AMOUNT}
 
 
 def load(L, today):
@@ -40,24 +39,17 @@ def attach(doc, L):
     a = str(AMOUNT)
     done = {x["id"] for x in led["trades"]} | {x["id"] for x in led["skipped"]}
     openp = []
-    for t in doc.get("trades") or []:
-        if t.get("setup") != "board_pick":
+    wl = (doc.get("league") or {}).get("wallet") or []
+    for x in wl:                                    # the skills' strategies 3, 4 and 5 (engine/league.py)
+        if x["date"] != today:
             continue
-        if t.get("late"):
-            if t["id"] not in done:
-                led["skipped"].append({"id": t["id"], "date": today, "symbol": t["symbol"],
-                                       "why": "the finder started late, so the 9:45 entry was already gone"})
-            continue
-        m = (t.get("money") or {}).get(a) or {}
-        if t.get("status") == "closed" and t["id"] not in done and m.get("net") is not None:
-            led["trades"].append({"id": t["id"], "date": today, "symbol": t["symbol"], "side": t["side"],
-                                  "entry": t.get("entry"), "exit": t.get("exit"), "entry_time": t.get("entry_time"),
-                                  "exit_time": t.get("exit_time"), "reason": t.get("reason"),
-                                  "qty": m.get("qty"), "net": m["net"], "charges": m.get("charges")})
-        elif t.get("status") == "open":
-            openp.append({"id": t["id"], "symbol": t["symbol"], "side": t["side"], "entry": t.get("entry"), "stop": t.get("stop"),
-                          "now": t.get("now"), "qty": m.get("qty") or (t.get("qty") or {}).get(a), "net": m.get("net"),
-                          "entry_time": t.get("entry_time")})
+        if not x["open"] and x["id"] not in done and x.get("net") is not None:
+            led["trades"].append({"id": x["id"], "date": today, "symbol": x["symbol"], "side": x["side"], "entry": x["entry"],
+                                  "exit": x["exit"], "entry_time": x["entry_time"], "exit_time": x["exit_time"], "reason": x["reason"],
+                                  "qty": x["qty"], "net": x["net"], "charges": x["charges"], "by": x["lanes"]})
+        elif x["open"]:
+            openp.append({"id": x["id"], "symbol": x["symbol"], "side": x["side"], "entry": x["entry"], "stop": x["stop"],
+                          "target": x.get("target"), "qty": x["qty"], "net": None, "entry_time": x["entry_time"], "by": x["lanes"]})
     realised = sum(x["net"] for x in led["trades"])
     today_real = sum(x["net"] for x in led["trades"] if x["date"] == today)
     unreal = sum(p["net"] or 0 for p in openp)

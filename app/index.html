@@ -205,14 +205,14 @@ function odds(t){if(!t)return'<div class="note">Time machine: not run</div>';
 const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],
  ["market","Market",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
  ["wallet","Simulator",'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'],
- ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
- ["news","News",'<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/>']];
+ ["opt","Nifty options",'<path d="M3 20h18M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.5"/>'],
+ ["invest","Invest",'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>']];
 const MORE=[["token","Live prices (Upstox token)"],["sync","Wallet sync (phone ↔ computer)"],["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
 `<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
 function doc(){return S.docs[S.day]}
-function view(){store("tab",S.tab);nav();amountsBar();syncDaySelect();const v=$("#view");const f={picks,live:liveTab,market:marketTab,wallet:simTab,invest:investTab,today,sim:psim,record:precord,news:newsTab,about}[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
+function view(){const F={picks,live:liveTab,market:marketTab,wallet:simTab,opt:optTab,invest:investTab,today,sim:psim,record:precord,about};if(!F[S.tab])S.tab="live";store("tab",S.tab);nav();amountsBar();$("#amounts").style.display=["picks","today","record","sim"].includes(S.tab)?"":"none";syncDaySelect();const v=$("#view");const f=F[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
 function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record","live"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
@@ -529,9 +529,9 @@ async function pollLive(){try{const h={Accept:"application/vnd.github.raw+json"}
   if(r.url.startsWith("https://api.github.com"))L.etag=r.headers.get("ETag");L.doc=await r.json();L.at=new Date();L.err=null;try{autoApply()}catch(e){}try{optApply()}catch(e){}}catch(e){L.err=String(e.message||e)}}
 function istNow(){return new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000)}
 function marketHours(){const n=istNow(),m=n.getHours()*60+n.getMinutes(),d=n.getDay();return d>0&&d<6&&m>=9*60+10&&m<=15*60+30}
-setInterval(async()=>{if(S.tab==="live"&&document.visibilityState==="visible"&&marketHours()){await pollLive();if(S.tab==="live"&&!$("#sheet").classList.contains("open"))liveRefresh()}},15000);
-document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&S.tab==="live"){await pollLive();liveRefresh()}});
-function liveRefresh(){const v=$("#view"),y=window.scrollY;v.innerHTML=liveTab();window.scrollTo(0,y)}
+setInterval(async()=>{if((S.tab==="live"||S.tab==="opt")&&document.visibilityState==="visible"&&marketHours()){await pollLive();if((S.tab==="live"||S.tab==="opt")&&!$("#sheet").classList.contains("open"))liveRefresh()}},15000);
+document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&(S.tab==="live"||S.tab==="opt")){await pollLive();liveRefresh()}});
+function liveRefresh(){const v=$("#view"),y=window.scrollY;v.innerHTML=S.tab==="opt"?optTab():liveTab();window.scrollTo(0,y)}
 const SETUP_TAG=t=>t.tested?'<span class="tag ok">tested</span> ':t.watch_only||t.setup==="stocks_in_play"?'<span class="tag warn">watch only</span> ':'<span class="tag">unproven</span> ';
 const LSTAT={pending:["waiting for the next 5-min bar","tag"],waiting:["stop order waiting","tag ok"],open:["OPEN","tag ok"],closed:["",""],skipped:["skipped","tag"]};
 let LIVE_FRESH=t=>true;
@@ -596,7 +596,25 @@ function boardCard(d){const B=d&&d.board;if(!B)return"";const X=S.btest,mx=Math.
    ${sec.length?`<h3 style="margin-top:12px">Sectors</h3><table class="num">${sec.slice(0,4).concat(sec.length>8?sec.slice(-4):sec.slice(4)).map(g=>`<tr><td style="text-align:left">${esc(g.name)}</td><td><span class="pos">${g.bull}▲</span> <span class="neg">${g.bear}▼</span></td><td class="${cls(g.avg)}">${g.avg>0?"+":""}${g.avg}</td></tr>`).join("")}</table><div class="note">Leading sectors at the top, lagging at the bottom (average strength).</div>`:""}
    ${X?`<div class="note" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><b>Year test of trading the top of this board:</b> ${X.chosen?`the best version (${esc(X.chosen.time)}, top ${X.chosen.top}) made ${sgn(X.chosen.stats.net)} at ₹10k a trade and passed.`:`${X.positive} of ${X.tried} versions made money; none passed. Best: ${sgn(X.best.stats.net)} (${esc(X.best.time)}, top ${X.best.top}) vs random ${sgn(X.best.random.net)}. Use the board to see the market, not as buy signals.`}</div>`:'<div class="note" style="margin-top:10px">A year test of trading the top of this board is running; the result appears here.</div>'}
   </div>`}
-function liveTab(){const d=L.doc,a=String(S.amount),test=S.ltest;
+function liveTab(){const d=L.doc;
+  if(!d&&!L.at){pollLive().then(()=>S.tab==="live"&&liveRefresh());return '<div class="empty">Loading…</div>'}
+  const today=istNow().toISOString().slice(0,10),G=d&&d.league,run=d&&d.date===today&&d.status==="running";
+  const wl=(G&&G.wallet||[]).filter(x=>x.date===(d&&d.date)),opn=wl.filter(x=>x.open),cls_=wl.filter(x=>!x.open);
+  const pnl=x=>x.open?(x.now?((x.now*(1-C.slip/100))-x.entry)*x.qty-charges(x.entry*x.qty,x.now*x.qty).total:null):x.net;
+  const tot=wl.reduce((a,x)=>a+(pnl(x)||0),0);
+  const row=x=>{const v=pnl(x);return `<details style="border-top:1px solid var(--line);padding:10px 0"><summary style="list-style:none;cursor:pointer"><div class="row"><span>${side(x.side)} <b>${esc(sym(x.symbol))}</b> <span class="note">${esc(x.entry_time)}</span></span><b class="num ${cls(v)}">${v==null?"…":sgn(v)}</b></div>
+    <div class="note">${x.qty} @ ₹${x.entry}${x.open?` · now ₹${x.now??"…"} · stop ₹${x.stop} · target ₹${x.target}`:` → ₹${x.exit} at ${esc(x.exit_time||"")} · ${esc(x.reason||"")}`}</div></summary>
+    <div class="note" style="margin-top:6px;white-space:normal;overflow-wrap:anywhere">${esc(x.why||"")}</div><div style="margin-top:6px">${(x.lanes||[]).map(n=>`<span class="tag ok" style="margin:2px 4px 0 0">${esc(n)}</span>`).join("")}</div></details>`};
+  const board=G?`<div class="card"><h3>Strategies</h3><table class="num" style="width:100%;table-layout:fixed"><tr><th style="text-align:left;width:50%"></th><th>Today</th><th>Total</th></tr>
+    ${G.lanes.map(x=>`<tr><td style="text-align:left;white-space:normal"><b style="font-size:13px">${esc(x.name)}</b><div class="note">${x.n} trades${x.n?`, ${Math.round(100*x.wins/x.n)}% won`:""}</div></td><td class="${cls(x.today)}">${x.today?sgn(x.today):"–"}</td><td class="${cls(x.net)}"><b>${x.n?sgn(x.net):"–"}</b></td></tr>`).join("")}</table>
+    <details style="margin-top:8px"><summary class="note">What each strategy does</summary>${G.lanes.map(x=>`<div class="note" style="margin-top:6px"><b>${esc(x.name)}:</b> ${esc(x.about)}</div>`).join("")}<div class="note" style="margin-top:6px">Closed trades only in these totals. Since ${esc(fmtDay(G.started))}.</div></details></div>`:"";
+  return `<div class="card"><div class="row"><h3 style="margin:0">Skills trading · ${esc(fmtDay(d?d.date:today))}</h3><span class="tag ${run?"ok":""}">${run?"live":"closed"}</span></div>
+    <div class="note" style="margin-top:4px">${d?`${d.stocks||""} stocks checked every minute${d.updated_at?` · updated ${esc(d.updated_at)}`:""}`:""}. New trades 9:30–1:30, all out by 3:10. Your Simulator wallet takes every trade.</div>
+    <div class="big num ${cls(tot)}" style="margin-top:8px">${wl.length?sgn(tot):"₹0"}</div><div class="note">${wl.length?`today · ${opn.length} open, ${cls_.length} closed`:"No trades yet today"}</div></div>
+   ${opn.length?`<div class="card"><h3>Open now</h3>${opn.map(row).join("")}</div>`:""}
+   ${cls_.length?`<div class="card"><h3>Closed today</h3>${cls_.slice().reverse().map(row).join("")}</div>`:""}
+   ${board}`}
+function liveOld(){const d=L.doc,a=String(S.amount),test=S.ltest;
   if(!d&&!L.at){pollLive().then(()=>S.tab==="live"&&liveRefresh());return '<div class="empty">Loading live trades…</div>'}
   const today=istNow().toISOString().slice(0,10),isToday=d&&d.date===today;
   const head=!d?`<div class="card"><h3>Live trades</h3><div class="note">Nothing yet. On market days the finder starts at 9:20 AM and checks the 200 most traded Nifty 500 stocks every 5 minutes until 2:30 PM.${L.err?" ("+esc(L.err)+")":""}</div></div>`:
@@ -805,12 +823,12 @@ const AUTO_WHY={stop:"stop loss hit",target:"target hit",time:"3:15 square-off",
 function autoApply(){const A=L.doc&&L.doc.auto;if(W.auto_on===undefined){W.auto_on=true;W.auto_from=todayIST();simSave()}
   if(!A||!W.auto_on)return false;let ch=false;const from=W.auto_from,have=id=>W.closed.some(p=>p.auto_id===id);
   for(const x of A.trades||[]){if(x.date<from||have(x.id)||!x.qty)continue;const p=W.pos.find(p=>p.auto_id===x.id);if(p)W.pos=W.pos.filter(q=>q!==p);
-    W.closed.push({id:p?p.id:W.seq++,symbol:x.symbol,side:x.side,qty:x.qty,entry:x.entry,entry_ts:autoTs(x.date,x.entry_time),sl:null,tgt:null,from:"Auto-trader · Board pick",how:"auto",auto_id:x.id,
+    W.closed.push({id:p?p.id:W.seq++,symbol:x.symbol,side:x.side,qty:x.qty,entry:x.entry,entry_ts:autoTs(x.date,x.entry_time),sl:null,tgt:null,from:"Auto · Skills",how:"auto",auto_id:x.id,
       exit:x.exit,exit_ts:autoTs(x.date,x.exit_time||"15:15"),why:AUTO_WHY[x.reason]||x.reason||"3:15 square-off",gross:+((x.net||0)+(x.charges||0)).toFixed(2),charges:x.charges||0,net:x.net,day:x.date});ch=true}
   const day=L.doc.date||todayIST();
   for(const o of A.open||[]){if(day<from||have(o.id)||W.pos.some(p=>p.auto_id===o.id)||!o.qty)continue;
     if(available()<o.qty*o.entry/C.lev){W.auto_short=day;continue}
-    W.pos.push({id:W.seq++,symbol:o.symbol,side:o.side,qty:o.qty,entry:o.entry,entry_ts:autoTs(day,o.entry_time),sl:o.stop,tgt:null,from:"Auto-trader · Board pick",how:"auto",auto_id:o.id});ch=true}
+    W.pos.push({id:W.seq++,symbol:o.symbol,side:o.side,qty:o.qty,entry:o.entry,entry_ts:autoTs(day,o.entry_time),sl:o.stop,tgt:null,from:"Auto · Skills",how:"auto",auto_id:o.id});ch=true}
   if(ch)simSave();return ch}
 // ---- Nifty options auto-trader (engine/optsim.py): booked into this same wallet
 function optCh(b,s){const brk=40,ex=(b+s)*0.0003503,se=(b+s)*1e-6;return brk+s*0.0015+ex+se+b*0.00003+0.18*(brk+ex+se)}
@@ -824,22 +842,23 @@ function optApply(){const O=L.doc&&L.doc.opt;if(W.opt_on===undefined){W.opt_on=t
   if(o&&day>=from&&!have(o.id)&&!W.pos.some(p=>p.auto_id===o.id)){if(available()<o.qty*o.entry)W.opt_short=day;
     else{W.pos.push({id:W.seq++,symbol:o.name,side:"buy",qty:o.qty,entry:o.entry,entry_ts:autoTs(day,o.entry_time),sl:null,tgt:null,from:"Auto · Nifty options",how:"auto",auto_id:o.id,opt:true});ch=true}}
   if(ch)simSave();return ch}
+function optTab(){if(!L.doc&&!L.at){pollLive().then(()=>S.tab==="opt"&&liveRefresh());return '<div class="empty">Loading…</div>'}return optCard()}
 function optCard(){const O=L.doc&&L.doc.opt,mine=W.closed.filter(p=>p.opt),net=mine.reduce((a,p)=>a+p.net,0),w=mine.filter(p=>p.net>0).length,op=W.pos.find(p=>p.opt);
   const now=O&&O.now,o=O&&O.open,ic=ok=>ok===true?'<span class="pos">✓</span>':ok===false?'<span class="neg">✗</span>':'<span class="note">•</span>';
   return `<div class="card" style="border-left:4px solid ${W.opt_on?"var(--blue)":"var(--line)"}"><div class="row"><h3 style="margin:0">Nifty options · auto ${W.opt_on?'<span class="tag ok">ON</span>':'<span class="tag">OFF</span>'}</h3><button class="btn" data-opttoggle="1">${W.opt_on?"Turn off":"Turn on"}</button></div>
-   <div class="note" style="margin-top:6px">Reads every 1-minute Nifty candle and uses all your india-* skills to decide when to buy a call or put and when to get out. One lot (65), real option prices, Groww F&O charges, booked into <b>this wallet</b>. Live trial, not tested on past data.</div>
+   <div class="note" style="margin-top:6px">Reads every 1-minute Nifty candle with all your skills; buys a call or put and exits by itself. 1 lot, real prices, booked into your Simulator wallet.</div>
    ${!O?`<div class="note" style="margin-top:8px">Waiting for the live finder to start it (market hours only).</div>`:""}
    ${o?`<div style="margin-top:10px"><div class="row"><span><span class="buy">BUY</span> <b>${esc(o.name)}</b> <span class="note">${o.qty} @ ₹${o.entry} · ${esc(o.entry_time)}</span></span>${op?`<b class="num ${cls(unreal(op))}">${sgn(unreal(op))}</b>`:""}</div>
      <div class="note">now ₹${o.now??"…"} · Nifty ${o.now_nifty??"…"} · stop ${o.stop} · target ${o.target}</div><div class="note">In because: ${esc(o.how)}</div>${(o.notes||[]).map(n=>`<div class="note">${esc(n)}</div>`).join("")}</div>`:""}
    ${now?`<div style="margin-top:10px"><div class="row"><b>${esc(now.state)}</b><span class="note">${esc(now.time)} · Nifty ${now.nifty}</span></div>
-     <table style="margin-top:6px;width:100%;table-layout:fixed">${now.checks.map(c=>`<tr><td style="width:22px;vertical-align:top">${ic(c.ok)}</td><td style="text-align:left;white-space:normal;overflow-wrap:anywhere"><b style="font-size:12px">${esc(c.skill)}</b><div class="note">${esc(c.text)}</div></td></tr>`).join("")}</table></div>`:""}
+     <details style="margin-top:6px"><summary class="note">Why · what every skill says now (${now.checks.filter(c=>c.ok).length} ✓, ${now.checks.filter(c=>c.ok===false).length} ✗)</summary><table style="margin-top:6px;width:100%;table-layout:fixed">${now.checks.map(c=>`<tr><td style="width:22px;vertical-align:top">${ic(c.ok)}</td><td style="text-align:left;white-space:normal;overflow-wrap:anywhere"><b style="font-size:12px">${esc(c.skill)}</b><div class="note">${esc(c.text)}</div></td></tr>`).join("")}</table></details></div>`:""}
    ${(O&&O.today||[]).length?`<div style="margin-top:10px"><b style="font-size:13px">Today</b>${O.today.map(x=>`<div class="row" style="margin-top:6px"><span>${esc(x.name)} <span class="note">${x.entry} → ${x.exit} · ${esc(x.entry_time)}–${esc(x.exit_time)}<br>${esc(x.why)}</span></span><b class="num ${cls(x.net)}">${sgn(x.net)}</b></div>`).join("")}</div>`:""}
    <div class="row" style="margin-top:10px"><span class="note">${mine.length} option trade${mine.length===1?"":"s"} in this wallet, ${w} won</span><b class="num ${cls(net)}">${sgn(net)}</b></div>
    ${W.opt_short===todayIST()?`<div class="note neg" style="margin-top:6px">Not enough free money in the wallet for today's option trade.</div>`:""}
    ${O&&O.rules?`<details style="margin-top:8px"><summary class="note">How it decides</summary><div class="note">${esc(O.rules)}</div></details>`:""}</div>`}
 function autoCard(){const A=L.doc&&L.doc.auto,mine=W.closed.filter(p=>p.auto_id&&!p.opt),op=W.pos.filter(p=>p.auto_id&&!p.opt),net=mine.reduce((a,p)=>a+p.net,0),w=mine.filter(p=>p.net>0).length;
-  return `<div class="card" style="border-left:4px solid ${W.auto_on?"var(--green)":"var(--line)"}"><div class="row"><h3 style="margin:0">Auto-trader ${W.auto_on?'<span class="tag ok">ON</span>':'<span class="tag">OFF</span>'}</h3><button class="btn" data-autotoggle="1">${W.auto_on?"Turn off":"Turn on"}</button></div>
-   <div class="note" style="margin-top:6px">${W.auto_on?`Takes the tested Board pick into <b>this wallet</b> every market day at 9:45: ₹10,000, its stop, out at 3:15, Groww charges. It trades on GitHub even when this app is closed; your wallet books the trades when you open it. Started ${esc(fmtDay(W.auto_from))} from your balance then.`:"Off: your wallet won't take the Board pick by itself."}</div>
+  return `<div class="card" style="border-left:4px solid ${W.auto_on?"var(--green)":"var(--line)"}"><div class="row"><h3 style="margin:0">Auto · Skills ${W.auto_on?'<span class="tag ok">ON</span>':'<span class="tag">OFF</span>'}</h3><button class="btn" data-autotoggle="1">${W.auto_on?"Turn off":"Turn on"}</button></div>
+   <div class="note" style="margin-top:6px">${W.auto_on?`Takes every trade of the skills' strategies (see the Live tab): ₹10,000 each, checked every minute, runs on GitHub even when the app is closed.`:"Off: your wallet won't take the skills' trades by itself."}</div>
    ${op.length?op.map(p=>`<div class="row" style="margin-top:8px"><span>${side(p.side)} <b>${esc(sym(p.symbol))}</b> <span class="note">${p.qty} @ ₹${p.entry}, stop ₹${p.sl}</span></span><span class="num ${cls(unreal(p))}">${sgn(unreal(p))}</span></div>`).join(""):""}
    ${mine.length?`<div class="row" style="margin-top:8px"><span class="note">${mine.length} auto trade${mine.length>1?"s":""}, ${w} won</span><b class="num ${cls(net)}">${sgn(net)}</b></div>`:`<div class="note" style="margin-top:8px">No auto trades yet.${A&&A.skipped&&A.skipped.length&&A.skipped[A.skipped.length-1].date===todayIST()?" Today's pick was skipped: "+esc(A.skipped[A.skipped.length-1].why)+".":""}</div>`}
    ${W.auto_short===todayIST()?`<div class="note neg" style="margin-top:6px">Not enough free money in the wallet for today's pick.</div>`:""}</div>`}
@@ -946,7 +965,7 @@ function simTab(){const by=dayStats(),today=todayIST(),tnet=(by[today]||0)+W.pos
   const wins=W.closed.filter(p=>p.net>0),loss=W.closed.filter(p=>p.net<=0),avg=a=>a.length?a.reduce((s,p)=>s+p.net,0)/a.length:null;
   const opn=W.orders.filter(o=>o.status==="open");
   const inPos=W.pos.reduce((a,p)=>a+p.qty*p.entry/lv(p),0),blocked=W.orders.filter(o=>o.status==="open").reduce((a,o)=>a+o.qty*(o.trigger||o.limit||o.ref)/C.lev,0),posPl=W.pos.reduce((a,p)=>a+unreal(p),0),cash=available();
-  return optCard()+autoCard()+`<div class="card"><h3>Wallet balance</h3><div class="big num">${inr(cash)}</div>
+  return autoCard()+`<div class="card"><h3>Wallet balance</h3><div class="big num">${inr(cash)}</div>
    <div class="note">Money free to use now. When you buy or short, your share of the trade (the margin) leaves the wallet; it comes back with the profit or loss when you exit.</div>
    <table class="num" style="margin-top:8px"><tr><td>In stocks now</td><td>${inr(inPos)}${W.pos.length?` <span class="${cls(posPl)}">${posPl>=0?"+":"−"}${inr(Math.abs(posPl))}</span>`:""}</td></tr>
    ${blocked?`<tr><td>Held for pending orders</td><td>${inr(blocked)}</td></tr>`:""}

@@ -1,19 +1,12 @@
-"""Strategy league: six intraday ideas run side by side on live prices, each with its own dummy ₹10,000 a trade.
+"""The skills' intraday strategies (3, 4 and 5), checked on every 1-minute candle and traded with your wallet.
 
-Nothing here is chosen on past data. Each lane trades from today on real 5-minute candles and live prices, with
-Groww charges and slippage, and the scoreboard shows what each one actually made. After a few weeks the lane that
-earned its place can take over the auto-trader.
+  orb       india-scanner + india-entry + india-exit: the first candle that closes above the 9:15-9:30 high on 1.5x the
+            range's volume; stop at the range middle, 2R target, breakeven after 1R, out by 15:00 (F&O) / 15:10, long only
+  orb_tm    the same, only when india-timemachine's replay of that stock's last 40 sessions says +0.1R or better
+  orb_full  the skills' whole flow: india-scanner's pre-market list, india-news (no bad headline), then the same entry and exit
 
-  board        today's Board pick (the current tested pick, as the auto-trader takes it): the yardstick
-  board_exit   the same Board pick, but managed by the skills' exit (2R target, breakeven after 1R, out by 15:00/15:10)
-  orb          india-scanner + india-entry + india-exit: the first 5-minute close above the 9:15-9:30 range on 1.5x
-               the range's volume, stop at the range middle, target 2R, out by 15:00 (F&O) / 15:10, long only
-  orb_tm       the same, only when india-timemachine's replay of that stock's last 40 sessions says +0.1R or better
-               after charges
-  orb_full     the skills' whole flow: only stocks on the pre-market scan (20-day breakout, bull flag, reclaimed
-               20-day average, oversold bounce), no bad news today (india-news), then the ORB entry and exit
-  orb_breadth  ORB both ways with the app's one robust filter: buys above the range when most stocks are up,
-               shorts below it when most are down
+Each keeps its own scoreboard; your wallet takes every trade any of them makes, one position per stock (their entry
+and exit rules are the same, so a stock taken by two of them is one trade). Dummy money, real prices, Groww charges.
 """
 
 import datetime
@@ -32,14 +25,11 @@ MAX_TRADES = 3
 DAY_LOSS = 3000
 STEP = 300
 LANES = [
-    ("board", "Board pick (today's rules)", "The tested Board pick at 9:45 with its own stop, out at 3:15. The yardstick."),
-    ("board_exit", "Board pick + skills' exit", "Same 9:45 Board pick, but india-exit manages it: 2R target, stop to breakeven after 1R, out by 15:00 (F&O) / 15:10."),
-    ("orb", "Skills: opening-range breakout", "india-entry: first 5-min close above the 9:15-9:30 high on 1.5× the range's volume. india-exit: stop at the range middle, 2R target, out by 15:00/15:10. Long only, max 3 a day."),
-    ("orb_tm", "ORB + Time Machine", "Same ORB, taken only when india-timemachine's replay of that stock's last 40 sessions gives +0.1R or more after charges."),
-    ("orb_full", "Skills' full flow", "india-scanner's pre-market list (20-day breakout, bull flag, reclaimed 20-day average, oversold bounce) → india-news (no bad headline today) → ORB entry → india-exit."),
-    ("orb_breadth", "ORB both ways + breadth", "Buys above the range when most stocks are up, shorts below it when most are down (the app's one robust filter), skills' stop/target/exit."),
+    ("orb", "Opening-range breakout", "india-scanner + india-entry + india-exit: buys when a 1-minute candle closes above the 9:15-9:30 high on 1.5× the range's volume; stop at the range middle, 2R target, breakeven after 1R, out by 3:00 (F&O) / 3:10. Max 3 a day."),
+    ("orb_tm", "ORB + Time Machine", "The same breakout, taken only when india-timemachine's replay of that stock's last 40 sessions gives +0.1R or more after charges."),
+    ("orb_full", "Skills' full flow", "india-scanner's pre-market list (20-day breakout, bull flag, reclaimed 20-day average, oversold bounce) → india-news (no bad headline today) → the breakout entry → india-exit."),
 ]
-ST = {"led": None, "sha": None, "saved": None, "news": {}}
+ST = {"led": None, "sha": None, "saved": None, "news": {}, "min_from": None, "seen": {}}
 
 
 def ist(ts):
@@ -154,6 +144,7 @@ def ledger(L, today):
         ST["led"], ST["sha"] = (got or {"started": today, "trades": [], "open": [], "last_w": 0, "day": today}), sha
         ST["saved"] = repr(ST["led"])
     led = ST["led"]
+    led["open"] = [p for p in led["open"] if p["lane"] in ("orb", "orb_tm", "orb_full")]
     if led.get("day") != today:
         led.update(day=today, last_w=0)
         led["open"] = [p for p in led["open"] if False]
@@ -227,39 +218,72 @@ def manage(led, p, hi, lo, close, ts):
     return False
 
 
+def orange(bl, t915):
+    orb = [b for b in bl if t915 <= b["t"] < t915 + 900]
+    if len(orb) < 3:
+        return None
+    vols = [b["v"] for b in orb if b["v"]]
+    return max(b["h"] for b in orb), min(b["l"] for b in orb), (sum(vols) / len(vols) if vols else 0)
+
+
+def signal(s, cur, prev_close, orx, per, price, sipstats):
+    """india-entry: a completed candle CLOSING above (or below) the 9:15-9:30 range on 1.5x the range's average
+    volume (per 5-minute bar; a 1-minute candle is compared with a fifth of it). Liquidity as india-scanner."""
+    st = sipstats.get(s) or {}
+    dl = st.get("daily") or []
+    if not dl or cur["c"] < 20 or dl[-1]["c"] * dl[-1]["v"] < 5e7:
+        return None
+    orh, orl, ov = orx
+    vx = cur["v"] / (ov / per) if ov else 0
+    if vx < 1.5:
+        return None
+    mid = (orh + orl) / 2
+    if cur["c"] > orh and prev_close <= orh and price > mid:
+        return (round(vx, 2), s, "buy", price, tick_down(mid), orh, orl)
+    if cur["c"] < orl and prev_close >= orl and price < mid:
+        return (round(vx, 2), s, "sell", price, tick_up(mid), orh, orl)
+    return None
+
+
+def consider(led, sig, ts, when, sipstats, cas, td, t915):
+    """Strategies 3, 4 and 5 (long only, as the skills): each takes the signal if its own checks pass."""
+    vx, s, side, price, stop, orh, orl = sig
+    if side != "buy":
+        return
+    st = sipstats.get(s) or {}
+    flat = "15:00" if s in cas else "15:10"
+    R = price - stop
+    if R <= 0 or R / price > 0.03:
+        return
+    tgt = round(price + 2 * R, 2)
+    why = "%s closed above the 9:15-9:30 high %.2f on %.1f× volume" % (when, orh, vx)
+    if can_take(led, "orb", td, s):
+        open_pos(led, "orb", s, side, price, stop, tgt, ts, flat, why, td)
+    if can_take(led, "orb_tm", td, s):
+        idx = (ts - t915) // STEP
+        tm = timemachine(st, idx, side, price, stop, 69 if flat == "15:00" else 71)
+        if tm and tm["avg_r"] >= 0.1:
+            open_pos(led, "orb_tm", s, side, price, stop, tgt, ts, flat, why + "; time machine %+.2fR on %d sessions" % (tm["avg_r"], tm["sessions"]), td, {"tm": tm})
+    if can_take(led, "orb_full", td, s):
+        tags = scan_tags(st.get("daily") or [])
+        if tags and not bad_news(s):
+            open_pos(led, "orb_full", s, side, price, stop, tgt, ts, flat, why + "; pre-market scan: " + ", ".join(tags) + "; no bad news", td, {"tags": tags})
+
+
 # ---------------------------------------------------------------- one step of the live loop
-def step(doc, L, bars5, last, sipstats, cas, today):
+def step(doc, L, bars5, last, sipstats, cas, today, mins=None):
     td = today.isoformat()
     led = ledger(L, td)
     now = time.time()
+    if ST["min_from"] is None:                                   # 1-minute candles exist from this run's first full minute
+        ST["min_from"] = int(now) - int(now) % 60 + 60
     changed = False
     # live prices: stops, targets, flat times
     for p in list(led["open"]):
         px = last.get(p["symbol"])
         if px:
+            p["now"] = px
             changed |= manage(led, p, px, px, px, now)
-    # Board pick lanes follow the live finder's own trade
-    for t in doc.get("trades") or []:
-        if t.get("setup") != "board_pick" or t.get("late"):
-            continue
-        m = (t.get("money") or {}).get(str(AMOUNT)) or {}
-        if t.get("status") == "closed" and m.get("net") is not None and not any(x["lane"] == "board" and x.get("src") == t["id"] for x in led["trades"]):
-            led["trades"].append({"lane": "board", "src": t["id"], "symbol": t["symbol"], "side": t["side"], "entry": t.get("entry"),
-                                  "exit": t.get("exit"), "entry_time": t.get("entry_time"), "exit_time": t.get("exit_time"),
-                                  "exit_why": t.get("reason"), "qty": m.get("qty"), "net": m["net"], "charges": m.get("charges"), "date": td})
-            changed = True
-        if t.get("entry") and t.get("stop") and not any(x.get("src") == t["id"] for x in led["open"] + led["trades"] if x["lane"] == "board_exit"):
-            ets = t.get("entry_ts") or int(datetime.datetime.combine(today, datetime.time(9, 45), ist(0).tzinfo).timestamp())
-            flat = "15:00" if t["symbol"] in cas else "15:10"
-            d = 1 if t["side"] == "buy" else -1
-            R = abs(t["entry"] - t["stop"])
-            open_pos(led, "board_exit", t["symbol"], t["side"], t["entry"], t["stop"], round(t["entry"] + d * 2 * R, 2), ets, flat,
-                     "Board pick at %s, skills' exit" % t.get("entry_time", "9:45"), td, {"src": t["id"]})
-            p = led["open"][-1]
-            for b in (bars5.get(t["symbol"]) or []):                    # catch up on bars since the entry
-                if b["t"] >= ets and p in led["open"]:
-                    manage(led, p, b["h"], b["l"], b["c"], b["t"] + STEP)
-            changed = True
     # new completed 5-minute windows: exits on the bar, then entries
     ref = next((s for s in bars5 if bars5[s]), None)
     if not ref:
@@ -276,69 +300,44 @@ def step(doc, L, bars5, last, sipstats, cas, today):
             if b and w >= p["entry_ts"]:
                 manage(led, p, b["h"], b["l"], b["c"], w + STEP)
         hm = ist(w).strftime("%H:%M")
-        if not ("09:30" <= hm <= "13:25"):
+        if not ("09:30" <= hm <= "13:25") or w + STEP > ST["min_from"]:
             continue
-        up = dn = 0
-        for s, st in sipstats.items():
-            if s.startswith("_") or not bars5.get(s):
-                continue
-            dl = st.get("daily") or []
-            bb = [x for x in bars5[s] if x["t"] <= w]
-            if dl and bb:
-                up += bb[-1]["c"] > dl[-1]["c"]
-                dn += bb[-1]["c"] < dl[-1]["c"]
-        breadth = up / (up + dn) if up + dn else 0.5
         sigs = []
         for s, bl in bars5.items():
-            st = sipstats.get(s) or {}
-            dl = st.get("daily") or []
-            if not dl:
-                continue
-            orb = [b for b in bl if t915 <= b["t"] < t915 + 900]
+            orx = orange(bl, t915)
             cur = next((b for b in bl if b["t"] == w), None)
             prv = next((b for b in bl if b["t"] == w - STEP), None)
-            if len(orb) < 3 or not cur or not prv:
-                continue
-            if cur["c"] < 20 or dl[-1]["c"] * dl[-1]["v"] < 5e7:            # skills' liquidity: ₹20+ and ₹5 crore a day
-                continue
-            orh, orl = max(b["h"] for b in orb), min(b["l"] for b in orb)
-            vols = [b["v"] for b in orb if b["v"]]
-            vx = cur["v"] / (sum(vols) / len(vols)) if vols else 0
-            if vx < 1.5:
+            if not orx or not cur or not prv:
                 continue
             nxt = next((b for b in bl if b["t"] == w + STEP), None)
-            price = nxt["o"] if nxt else (last.get(s) or cur["c"])
-            mid = (orh + orl) / 2
-            if cur["c"] > orh and prv["c"] <= orh and price > mid:
-                sigs.append((vx, s, "buy", price, tick_down(mid), orh, orl))
-            elif cur["c"] < orl and prv["c"] >= orl and price < mid:
-                sigs.append((vx, s, "sell", price, tick_up(mid), orh, orl))
-        sigs.sort(reverse=True)
-        for vx, s, side, price, stop, orh, orl in sigs:
-            st = sipstats.get(s) or {}
-            flat = "15:00" if s in cas else "15:10"
-            d = 1 if side == "buy" else -1
-            R = abs(price - stop)
-            if R <= 0 or R / price > 0.03:
+            sig = signal(s, cur, prv["c"], orx, 1.0, nxt["o"] if nxt else (last.get(s) or cur["c"]), sipstats)
+            if sig:
+                sigs.append(sig)
+        for sig in sorted(sigs, reverse=True):
+            consider(led, sig, w + STEP, "%s 5-min candle" % ist(w).strftime("%H:%M"), sipstats, cas, td, t915)
+    # every completed 1-minute candle from the live feed
+    if mins and ST["min_from"] and "09:30" <= ist(now).strftime("%H:%M") <= "13:29":
+        sigs = []
+        for s, mm in mins.items():
+            if not mm:
                 continue
-            tgt = round(price + d * 2 * R, 2)
-            ts = w + STEP
-            why = "%s 5-min close %s the 9:15-9:30 range (%.1f-%.1f) on %.1f× volume" % (ist(w).strftime("%H:%M"), "above" if d > 0 else "below", orl, orh, vx)
-            if side == "buy" and can_take(led, "orb", td, s):
-                open_pos(led, "orb", s, side, price, stop, tgt, ts, flat, why, td)
-            if side == "buy" and can_take(led, "orb_tm", td, s):
-                idx = (w - t915) // STEP + 1
-                tm = timemachine(st, idx, side, price, stop, 69 if flat == "15:00" else 71)
-                if tm and tm["avg_r"] >= 0.1:
-                    open_pos(led, "orb_tm", s, side, price, stop, tgt, ts, flat, why + "; time machine %+.2fR on %d sessions" % (tm["avg_r"], tm["sessions"]), td, {"tm": tm})
-            if side == "buy" and can_take(led, "orb_full", td, s):
-                tags = scan_tags(st.get("daily") or [])
-                if tags:
-                    bad = bad_news(s)
-                    if not bad:
-                        open_pos(led, "orb_full", s, side, price, stop, tgt, ts, flat, why + "; pre-market scan: " + ", ".join(tags) + "; no bad news", td, {"tags": tags})
-            if can_take(led, "orb_breadth", td, s) and ((side == "buy" and breadth > 0.5) or (side == "sell" and breadth < 0.5)):
-                open_pos(led, "orb_breadth", s, side, price, stop, tgt, ts, flat, why + "; breadth %d%% up" % round(100 * breadth), td)
+            k = max(mm)
+            if k < ST["min_from"] or ST["seen"].get(s) == k or k + 60 > now + 5:
+                continue
+            ST["seen"][s] = k
+            bl = bars5.get(s) or []
+            orx = orange(bl, t915)
+            if not orx:
+                continue
+            pc = mm[k - 60]["c"] if (k - 60) in mm else (bl[-1]["c"] if bl else None)
+            if pc is None:
+                continue
+            sig = signal(s, mm[k], pc, orx, 5.0, last.get(s) or mm[k]["c"], sipstats)
+            if sig:
+                sigs.append((sig, k))
+        for sig, k in sorted(sigs, reverse=True):
+            consider(led, sig, int(now), "%s 1-min candle" % ist(k).strftime("%H:%M"), sipstats, cas, td, t915)
+            changed = True
     if changed:
         attach(doc, td)
         save(L, td)
@@ -355,6 +354,30 @@ def attach(doc, td):
         out.append({"key": key, "name": name, "about": about, "n": len(tr), "wins": sum(1 for t in tr if t["net"] > 0),
                     "net": round(sum(t["net"] for t in tr), 2), "today": round(sum(t["net"] for t in tt), 2),
                     "days": len({t["date"] for t in tr}), "open": op, "recent": tr[-8:][::-1]})
-    doc["league"] = {"started": led["started"], "lanes": out, "amount": AMOUNT,
+    doc["league"] = {"started": led["started"], "lanes": out, "amount": AMOUNT, "wallet": wallet_view(led, td),
                      "note": "Live trial from %s: every lane trades real prices with dummy ₹%s a trade, Groww charges and slippage. "
                              "Judge after 4-6 weeks; the leader can then take over the auto-trader." % (led["started"], format(AMOUNT, ","))}
+
+
+def wallet_view(led, td):
+    """Strategies 3, 4 and 5 merged for your wallet: one position per stock (their entries and exits are the same)."""
+    keep = {"orb", "orb_tm", "orb_full"}
+    names = {k: n for k, n, _ in LANES}
+    merged = {}
+    for x in [dict(t, _open=False) for t in led["trades"]] + [dict(p, _open=True) for p in led["open"]]:
+        if x["lane"] not in keep:
+            continue
+        k = (x["date"], x["symbol"], x["entry_time"])
+        m = merged.setdefault(k, dict(x, lanes=[]))
+        m["lanes"].append(names[x["lane"]])
+        if not x["_open"] and m["_open"]:
+            lanes = m["lanes"]
+            m.clear()
+            m.update(dict(x, lanes=lanes))
+    out = []
+    for (d, s, et), x in sorted(merged.items()):
+        out.append({"id": "sk-%s-%s-%s" % (d, s.replace(".NS", ""), et.replace(":", "")), "date": d, "symbol": s, "side": x["side"],
+                    "entry": x["entry"], "qty": x["qty"], "stop": x["stop"], "target": x.get("target"), "entry_time": et,
+                    "open": x["_open"], "now": x.get("now"), "exit": x.get("exit"), "exit_time": x.get("exit_time"), "reason": x.get("exit_why"),
+                    "net": x.get("net"), "charges": x.get("charges"), "why": x.get("why"), "lanes": x["lanes"]})
+    return out
