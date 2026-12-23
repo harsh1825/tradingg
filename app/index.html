@@ -210,10 +210,10 @@ const TABS=[["live","Live",'<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6
 const MORE=[["token","Live prices (Upstox token)"],["sync","Wallet sync (phone ↔ computer)"],["picks","Morning picks"],["today","Opening-range scanner"],["record","Record"],["about","Rules and how it works"]];
 function nav(){$("#nav").innerHTML=TABS.map(([k,l,i])=>`<button class="${S.tab===k?"on":""}" data-tab="${k}"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join("")}
 function amountsBar(){$("#amounts").innerHTML=AMOUNTS.map(a=>`<button class="chip num ${S.amount===a?"on":""}" data-amt="${a}">₹${a/1000}k</button>`).join("")+
-`<span class="chip" style="border:0;background:none">×${C.lev}</span>`}
+`<span class="chip" style="border:0;background:none">×${C.lev}</span>`;$("#amounts").style.display=["picks","today","record","sim"].includes(S.tab)?"":"none"}
 function doc(){return S.docs[S.day]}
 function view(){const F={picks,live:liveTab,market:marketTab,wallet:simTab,opt:optTab,invest:investTab,today,sim:psim,record:precord,about};if(!F[S.tab])S.tab="live";store("tab",S.tab);nav();amountsBar();$("#amounts").style.display=["picks","today","record","sim"].includes(S.tab)?"":"none";syncDaySelect();const v=$("#view");const f=F[S.tab];v.innerHTML=f();window.scrollTo(0,0)}
-function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record","live"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
+function syncDaySelect(){const sel=$("#day");sel.style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";$("#amounts").style.display=["picks","today","sim","record"].includes(S.tab)?"":"none";const usePicks=S.tab!=="today";const days=usePicks?(S.pidx&&S.pidx.days||[]).map(x=>x.date).sort().reverse():(S.index&&S.index.days||[]).map(x=>x.date).sort().reverse();
   const cur=usePicks?S.pday:S.day;sel.innerHTML=days.map(d=>`<option value="${d}" ${d===cur?"selected":""}>${fmtDay(d)}</option>`).join("")||"<option>No days yet</option>";sel.dataset.kind=usePicks?"picks":"scan"}
 
 // ---------------------------------------------------------------- morning picks
@@ -804,7 +804,8 @@ function hhmm(ts){return new Date((ts+19800)*1000).toISOString().slice(11,16)}
 function dayOf(ts){return new Date((ts+19800)*1000).toISOString().slice(0,10)}
 function sqTs(date){return Date.parse(date+"T"+SQ_OFF+":00+05:30")/1000}
 function realized(){return W.closed.reduce((a,p)=>a+p.net,0)}
-function unreal(p){if(p.opt){const n=optNow(p)??p.entry,b=p.qty*p.entry,s=p.qty*Math.max(0.05,n-0.5);return s-b-optCh(b,s)}const px=lastPx(p.symbol)??p.entry;const L=p.side==="buy";const xf=L?px*(1-C.slip/100):px*(1+C.slip/100);
+function srvNow(p){const w=L.doc&&L.doc.league&&L.doc.league.wallet;const x=w&&w.find(x=>x.id===p.auto_id);return x&&x.now||null}
+function unreal(p){if(p.opt){const n=optNow(p)??p.entry,b=p.qty*p.entry,s=p.qty*Math.max(0.05,n-0.5);return s-b-optCh(b,s)}const px=lastPx(p.symbol)??srvNow(p)??p.entry;const L=p.side==="buy";const xf=L?px*(1-C.slip/100):px*(1+C.slip/100);
   const buy=L?p.qty*p.entry:p.qty*xf,sell=L?p.qty*xf:p.qty*p.entry;return sell-buy-charges(buy,sell).total}
 const lv=p=>p.opt?1:C.lev;
 function marginUsed(){return W.pos.reduce((a,p)=>a+p.qty*p.entry/lv(p),0)+W.orders.filter(o=>o.status==="open").reduce((a,o)=>a+o.qty*(o.trigger||o.limit||o.ref)/C.lev,0)}
