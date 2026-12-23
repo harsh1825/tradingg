@@ -277,6 +277,16 @@ def totals(trades):
 
 # ---------------------------------------------------------------- the loop
 
+def _pack(session):
+    """One session's 5-minute bars as a flat float array: bar number from 9:15, high, low, close."""
+    import array
+    a = array.array("f")
+    for b in session:
+        c = I.clock(b["t"])
+        a.extend(((c.hour * 60 + c.minute - 555) // 5, b["h"], b["l"], b["c"]))
+    return a
+
+
 def sip_stats(syms, cache, today):
     """Per stock: the average volume of its first 5-minute candle over the last 14 sessions, and its 14-day
     average daily range (for Stocks in Play)."""
@@ -299,6 +309,7 @@ def sip_stats(syms, cache, today):
                   "avg_range": sum(rng35) / len(rng35),
                   "hist": [sess[d] for d in days[-4:]],                 # for the signals: RSI warm-up, yesterday's levels
                   "vbase": signals.vol_base([sess[d] for d in days[-14:]]),
+                  "s40": [_pack(sess[d]) for d in alldays[-40:]],          # for the strategy league's time machine
                   "daily": [signals.daily_of(sess[d]) for d in alldays[-80:]]}   # multi-day signals (RSI daily, structure...)
     out["_market"] = market_base(cache, today)
     nd = out["_market"].get("ndaily") or []

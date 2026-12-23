@@ -828,6 +828,12 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             changed |= bool(new)
             doc["last_check"] = L.now_ist().strftime("%H:%M:%S")
             doc["totals"] = L.totals(trades)
+        if sipstats:                                                    # strategy league (engine/league.py)
+            try:
+                from . import league
+                changed |= bool(league.step(doc, L, bars5, last, sipstats, set(fut), today))
+            except Exception as e:  # noqa: BLE001 - never stops the finder
+                L.log("League: %s" % e)
         if changed or now - last_write >= WRITE_EVERY:
             doc["totals"] = L.totals(trades)
             doc.update(status="running", updated_at=L.now_ist().strftime("%H:%M:%S"), stocks_answered=len(q),
