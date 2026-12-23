@@ -37,6 +37,7 @@ NIFTY = "NSE_INDEX|Nifty 50"
 VIX = "NSE_INDEX|India VIX"
 LOT = 65
 FILE = "optsim.json"
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 UP = os.environ.get("UPSTOX_TOKEN", "").strip()
 RISK = {"start": datetime.time(9, 30), "last_entry": datetime.time(13, 30), "flat": datetime.time(15, 0),
         "max_trades": 2, "day_loss": 3000, "trade_loss": 2500, "max_premium_value": 25000}
@@ -495,6 +496,8 @@ def tick(doc, L, now_ist, today):
     """Called from the live loop; works once a new 1-minute candle closes, and on live prices while in a trade."""
     if not UP:
         return False
+    if now_ist.tzinfo is None:                                       # the live finder's clock is plain IST
+        now_ist = now_ist.replace(tzinfo=IST)
     td = today.isoformat()
     led = ledger(L, td)
     if ST["day"] != td:
@@ -532,10 +535,10 @@ def tick(doc, L, now_ist, today):
         if t < datetime.time(9, 16) or t > datetime.time(15, 31):
             return changed
         nb = intraday(NIFTY)
-        nb = [b for b in nb if datetime.datetime.fromtimestamp(b["t"], now_ist.tzinfo).date() == today]
+        nb = [b for b in nb if datetime.datetime.fromtimestamp(b["t"], IST).date() == today]
         fb = five(nb)
         fut = intraday(ST["fut"]) if ST["fut"] else []
-        fut = [b for b in fut if datetime.datetime.fromtimestamp(b["t"], now_ist.tzinfo).date() == today]
+        fut = [b for b in fut if datetime.datetime.fromtimestamp(b["t"], IST).date() == today]
         vix = intraday(VIX)
     if pos:
         why = exit_reason(pos, nb or [], fb or [], fut or [], spot, now_ist)
