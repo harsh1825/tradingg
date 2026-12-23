@@ -765,6 +765,11 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             except Exception as e:  # noqa: BLE001 - the board is extra
                 L.log("Market board failed: %s" % e)
             last_board = t0
+        try:                                                            # Nifty options auto-trader (engine/optsim.py)
+            from . import optsim
+            changed |= bool(optsim.tick(doc, L, L.now_ist(), today))
+        except Exception as e:  # noqa: BLE001 - never stops the stock finder
+            L.log("Nifty options: %s" % e)
         try:
             q = batch(keys)
         except urllib.error.HTTPError as e:

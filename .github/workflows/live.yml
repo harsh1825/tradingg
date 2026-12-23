@@ -42,6 +42,7 @@ jobs:
         continue-on-error: true
         env:
           UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
