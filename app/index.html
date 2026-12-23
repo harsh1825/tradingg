@@ -91,41 +91,45 @@ a{color:var(--blue);text-decoration:none}
 .nifty{font-size:13px;margin-top:2px}@keyframes spin{to{transform:rotate(360deg)}}.info.spin{animation:spin .8s linear infinite}.info{border:1px solid var(--line);background:var(--card2);border-radius:999px;width:32px;height:32px;font-weight:700}
 svg text{fill:var(--muted);font-size:10px}
 
-/* dark theme (OrderBlock-style): near-black, neon green / red, glowing cards */
-:root{color-scheme:dark;--bg:#06080b;--card:#0d1117;--card2:#151b23;--line:#1f2732;--text:#e6edf3;--muted:#8b98a9;--dim:#5b6676;
+/* dark theme (OrderBlock-style): near-black, neon green / red, glowing cards  — applies unless the light theme is chosen */
+html:not(.light){color-scheme:dark;--bg:#06080b;--card:#0d1117;--card2:#151b23;--line:#1f2732;--text:#e6edf3;--muted:#8b98a9;--dim:#5b6676;
 --green:#22e07a;--red:#ff4d5e;--amber:#ff8a1f;--blue:#60a5fa}
-html,body{background:radial-gradient(1200px 600px at 50% -200px,#0f1a14 0%,rgba(6,8,11,0) 60%),var(--bg)}
-header{background:rgba(6,8,11,.82);border-bottom:1px solid var(--line)}
-nav{background:rgba(8,11,15,.94);box-shadow:0 -1px 18px rgba(0,0,0,.6);border-top:1px solid var(--line)}
-nav button.on{color:var(--green);text-shadow:0 0 12px rgba(34,224,122,.45)}
-.card{background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,0)) ,var(--card);border:1px solid var(--line);box-shadow:0 0 0 1px rgba(255,255,255,.01),0 8px 24px rgba(0,0,0,.35)}
-.card.pick[style*="border-left"]{border-color:rgba(34,224,122,.35)!important;box-shadow:0 0 0 1px rgba(34,224,122,.12),0 0 28px rgba(34,224,122,.08)}
-.chip{background:var(--card2);border-color:var(--line);color:var(--muted)}.chip.on{background:var(--green);color:#03140a;border-color:var(--green);box-shadow:0 0 14px rgba(34,224,122,.35)}
-.buy{background:rgba(34,224,122,.14);color:#3ff08f;box-shadow:inset 0 0 0 1px rgba(34,224,122,.35)}
-.sell{background:rgba(255,77,94,.14);color:#ff7380;box-shadow:inset 0 0 0 1px rgba(255,77,94,.35)}
-.tag.ok{border-color:rgba(34,224,122,.4);background:rgba(34,224,122,.1);color:#3ff08f}
-.tag.warn{border-color:rgba(255,138,31,.4);background:rgba(255,138,31,.1);color:#ffb05c}
-.dot.y{background:rgba(34,224,122,.15);color:#3ff08f}.dot.n{background:rgba(255,77,94,.15);color:#ff7380}
-.pos{color:var(--green);text-shadow:0 0 10px rgba(34,224,122,.25)}.neg{color:var(--red);text-shadow:0 0 10px rgba(255,77,94,.2)}
-.big{text-shadow:0 0 24px rgba(255,255,255,.06)}
-.seg button.on{background:var(--card);color:var(--text)}
-.seg button.on.buy{background:rgba(34,224,122,.18);color:#3ff08f}.seg button.on.sell{background:rgba(255,77,94,.18);color:#ff7380}
-.inp,textarea,.daysel,select{background:var(--card2);border-color:var(--line);color:var(--text)}
-.inp:focus,textarea:focus{outline:none;border-color:rgba(34,224,122,.6);box-shadow:0 0 0 3px rgba(34,224,122,.15)}
-.btn{background:var(--card2);border-color:var(--line);color:var(--text)}
-.btn.primary{background:linear-gradient(180deg,#34f08f,#18b866);color:#03140a;border-color:transparent;box-shadow:0 0 22px rgba(34,224,122,.3)}
-.x{background:var(--text);color:#06080b}
-.sheet{background:rgba(0,0,0,.6)}.panel{background:#0a0e13;box-shadow:0 -10px 40px rgba(0,0,0,.6)}
-.info{background:var(--card2);border-color:var(--line);color:var(--text)}
-.logo{color:#f4f7fb}.logo b{color:var(--green);text-shadow:0 0 14px rgba(34,224,122,.5)}
-a{color:#7cc4ff}
-td,th{border-bottom-color:var(--line)}
-.odds{background:var(--card2)}
+html:not(.light),html:not(.light) body{background:radial-gradient(1200px 600px at 50% -200px,#0f1a14 0%,rgba(6,8,11,0) 60%),var(--bg)}
+html:not(.light) header{background:rgba(6,8,11,.82);border-bottom:1px solid var(--line)}
+html:not(.light) nav{background:rgba(8,11,15,.94);box-shadow:0 -1px 18px rgba(0,0,0,.6);border-top:1px solid var(--line)}
+html:not(.light) nav button.on{color:var(--green);text-shadow:0 0 12px rgba(34,224,122,.45)}
+html:not(.light) .card{background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,0)) ,var(--card);border:1px solid var(--line);box-shadow:0 0 0 1px rgba(255,255,255,.01),0 8px 24px rgba(0,0,0,.35)}
+html:not(.light) .card.pick[style*="border-left"]{border-color:rgba(34,224,122,.35)!important;box-shadow:0 0 0 1px rgba(34,224,122,.12),0 0 28px rgba(34,224,122,.08)}
+html:not(.light) .chip{background:var(--card2);border-color:var(--line);color:var(--muted)}html:not(.light) .chip.on{background:var(--green);color:#03140a;border-color:var(--green);box-shadow:0 0 14px rgba(34,224,122,.35)}
+html:not(.light) .buy{background:rgba(34,224,122,.14);color:#3ff08f;box-shadow:inset 0 0 0 1px rgba(34,224,122,.35)}
+html:not(.light) .sell{background:rgba(255,77,94,.14);color:#ff7380;box-shadow:inset 0 0 0 1px rgba(255,77,94,.35)}
+html:not(.light) .tag.ok{border-color:rgba(34,224,122,.4);background:rgba(34,224,122,.1);color:#3ff08f}
+html:not(.light) .tag.warn{border-color:rgba(255,138,31,.4);background:rgba(255,138,31,.1);color:#ffb05c}
+html:not(.light) .dot.y{background:rgba(34,224,122,.15);color:#3ff08f}html:not(.light) .dot.n{background:rgba(255,77,94,.15);color:#ff7380}
+html:not(.light) .pos{color:var(--green);text-shadow:0 0 10px rgba(34,224,122,.25)}html:not(.light) .neg{color:var(--red);text-shadow:0 0 10px rgba(255,77,94,.2)}
+html:not(.light) .big{text-shadow:0 0 24px rgba(255,255,255,.06)}
+html:not(.light) .seg button.on{background:var(--card);color:var(--text)}
+html:not(.light) .seg button.on.buy{background:rgba(34,224,122,.18);color:#3ff08f}html:not(.light) .seg button.on.sell{background:rgba(255,77,94,.18);color:#ff7380}
+html:not(.light) .inp,html:not(.light) textarea,html:not(.light) .daysel,html:not(.light) select{background:var(--card2);border-color:var(--line);color:var(--text)}
+html:not(.light) .inp:focus,html:not(.light) textarea:focus{outline:none;border-color:rgba(34,224,122,.6);box-shadow:0 0 0 3px rgba(34,224,122,.15)}
+html:not(.light) .btn{background:var(--card2);border-color:var(--line);color:var(--text)}
+html:not(.light) .btn.primary{background:linear-gradient(180deg,#34f08f,#18b866);color:#03140a;border-color:transparent;box-shadow:0 0 22px rgba(34,224,122,.3)}
+html:not(.light) .x{background:var(--text);color:#06080b}
+html:not(.light) .sheet{background:rgba(0,0,0,.6)}html:not(.light) .panel{background:#0a0e13;box-shadow:0 -10px 40px rgba(0,0,0,.6)}
+html:not(.light) .info{background:var(--card2);border-color:var(--line);color:var(--text)}
+html:not(.light) .logo{color:#f4f7fb}html:not(.light) .logo b{color:var(--green);text-shadow:0 0 14px rgba(34,224,122,.5)}
+html:not(.light) a{color:#7cc4ff}
+html:not(.light) td,html:not(.light) th{border-bottom-color:var(--line)}
+html:not(.light) .odds{background:var(--card2)}
+
+html.light .chip.on{background:var(--text);color:#fff}
+.themebtn{font-size:16px;line-height:1}
 </style>
+<script>try{if(localStorage.getItem("tg_theme")==="light"){document.documentElement.classList.add("light");document.querySelector('meta[name=theme-color]').setAttribute("content","#f4f5f7")}}catch(e){}</script>
 </head>
 <body>
 <header>
-  <div class="brand"><div><div class="logo">Trading<b>g</b></div><div class="nifty" id="nifty"></div></div><div style="display:flex;gap:8px;align-items:center"><select id="day" class="daysel num" aria-label="Day"></select><button class="info" data-refresh aria-label="Refresh" title="Refresh">⟳</button><button class="info" data-more aria-label="More">ⓘ</button></div></div>
+  <div class="brand"><div><div class="logo">Trading<b>g</b></div><div class="nifty" id="nifty"></div></div><div style="display:flex;gap:8px;align-items:center"><select id="day" class="daysel num" aria-label="Day"></select><button class="info themebtn" data-theme aria-label="Light or dark theme" title="Light or dark theme"></button><button class="info" data-refresh aria-label="Refresh" title="Refresh">⟳</button><button class="info" data-more aria-label="More">ⓘ</button></div></div>
   <div class="chips" id="amounts"></div>
 </header>
 <main id="view"><div class="empty">Loading…</div></main>
@@ -1020,6 +1024,7 @@ setInterval(async()=>{if(S.tab==="wallet"&&document.visibilityState==="visible"&
 document.addEventListener("change",async e=>{if(e.target.id==="t_sym"){const tk=readTicket();tk.qty="";W.err=null;if(UNI.bySym[tk.symbol])await price(tk.symbol,true);simSave();$("#view").innerHTML=simTab()}
   else if(e.target.id&&e.target.id.startsWith("t_")){readTicket();simSave()}});
 document.addEventListener("click",async e=>{
+  const th=e.target.closest("[data-theme]");if(th){const L_=!document.documentElement.classList.contains("light");document.documentElement.classList.toggle("light",L_);try{localStorage.setItem("tg_theme",L_?"light":"dark")}catch(_){}document.querySelector('meta[name=theme-color]').setAttribute("content",L_?"#f4f5f7":"#07090c");themeIcon();if(S.tab==="market")marketRefresh&&marketRefresh();return}
   const t=e.target.closest("[data-tab],[data-amt],[data-filter],[data-sort],[data-open],[data-close],[data-day],[data-lev],[data-simgo],[data-j],[data-pick],[data-psim],[data-split],[data-pday],[data-nf],[data-live],[data-inv],[data-more],[data-goto],[data-tt],[data-tside],[data-ttype],[data-tamt],[data-tplace],[data-sexit],[data-scancel],[data-sbackup],[data-srestore],[data-sreset],[data-tok],[data-refresh],[data-tsym],[data-mtt],[data-gsync],[data-autotoggle]");
   if(e.target.id==="sheet"){closeSheet();return}if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;if(S.tab==="live")pollLive().then(()=>S.tab==="live"&&liveRefresh());view();if(S.tab==="wallet"){simRefresh(true);pollLive().then(()=>S.tab==="wallet"&&!$("#sheet").classList.contains("open")&&($("#view").innerHTML=simTab()))}if(S.tab==="invest")invPrices();if(S.tab==="market")pollLive().then(marketRefresh)}
@@ -1080,7 +1085,8 @@ window.addEventListener("popstate",()=>{if($("#sheet").classList.contains("open"
 
 async function loadDay(d){if(!S.docs[d])S.docs[d]=await get("data/days/"+d+".json");S.day=d}
 async function loadPicks(d){if(!S.pdocs[d])S.pdocs[d]=await get("data/picks/"+d+".json");S.pday=d}
-async function boot(){if(syncOn())await Promise.race([cloudPull(),new Promise(r=>setTimeout(r,5000))]);
+function themeIcon(){const b=document.querySelector("[data-theme]");if(b)b.textContent=document.documentElement.classList.contains("light")?"☾":"☀"}
+async function boot(){themeIcon();if(syncOn())await Promise.race([cloudPull(),new Promise(r=>setTimeout(r,5000))]);
   {const t0=store("tab");if(t0&&({live:1,market:1,wallet:1,invest:1,news:1,picks:1,today:1,record:1,about:1})[t0])S.tab=t0}
   const safe=p=>get(p).catch(()=>null);
   [S.index,S.record,S.pidx,S.prec,S.research,S.news,S.ltest,S.lidx,S.inv,S.invtest,S.invport,S.btest,S.sigt,S.lf]=await Promise.all([safe("data/index.json"),safe("data/record.json"),safe("data/picks_index.json"),safe("data/picks_record.json"),safe("data/research.json"),safe("data/news.json"),safe("data/livetest.json"),safe("data/live_index.json"),safe("data/invest.json"),safe("data/investtest.json"),safe("data/invest_portfolio.json"),safe("data/boardtest.json"),safe("data/signaltest.json"),safe("data/live_filters.json")]);
