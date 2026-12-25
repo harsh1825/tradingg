@@ -60,10 +60,11 @@ def setup(L, today, syms):
                 return s, E.stock_daily({"sym": s.replace(".NS", ""), "isin": isin, "sector": ""}, nifty_c, before=today.isoformat())
             except Exception:  # noqa: BLE001
                 return s, None
-        with cf.ThreadPoolExecutor(2) as ex:
-            for s, r in ex.map(one, syms):
-                if r:
-                    ST["stock"][s] = r
+        for s in syms:                                   # one at a time, gently: the live finder needs Upstox too
+            s, r = one(s)
+            if r:
+                ST["stock"][s] = r
+            time.sleep(0.35)
         for s in [s for s in syms if s not in ST["stock"]]:     # second pass, one at a time, for any that failed
             time.sleep(0.3)
             s, r = one(s)

@@ -35,7 +35,28 @@ UA = {"User-Agent": "Mozilla/5.0 (edge-scan)", "Accept": "application/json"}
 
 
 # ---------------------------------------------------------------- http
-def get(url, auth=False, tries=4, raw=False, timeout=30):
+_PACE = {"t": 0.0}
+try:
+    import threading as _th
+    _LOCK = _th.Lock()
+except Exception:  # noqa: BLE001
+    _LOCK = None
+
+
+def _pace(gap=0.15):
+    """At most about 6 Upstox requests a second from this module, across threads."""
+    if _LOCK is None:
+        return
+    with _LOCK:
+        wait = _PACE["t"] + gap - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _PACE["t"] = time.time()
+
+
+def get(url, auth=False, tries=5, raw=False, timeout=30):
+    if "upstox.com" in url:
+        _pace()
     h = dict(UA)
     if auth:
         h["Authorization"] = "Bearer " + TOKEN
@@ -46,7 +67,7 @@ def get(url, auth=False, tries=4, raw=False, timeout=30):
                 return b if raw else json.loads(b.decode())
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and i < tries - 1:
-                time.sleep(1.5 * (i + 1))
+                time.sleep((5 if e.code == 429 else 1.5) * (2 ** i if e.code == 429 else i + 1))   # 429: 5, 10, 20, 40 s
                 continue
             raise
         except (urllib.error.URLError, TimeoutError):

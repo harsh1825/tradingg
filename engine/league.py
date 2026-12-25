@@ -276,6 +276,8 @@ def step(doc, L, bars5, last, sipstats, cas, today, mins=None):
     td = today.isoformat()
     led = ledger(L, td)
     now = time.time()
+    if "league" not in doc:                                      # show the table from the start of the run
+        attach(doc, td)
     if ST["min_from"] is None:                                   # 1-minute candles exist from this run's first full minute
         ST["min_from"] = int(now) - int(now) % 60 + 60
     changed = False
