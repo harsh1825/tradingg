@@ -444,6 +444,10 @@ def daily_side_score(s, side):
     pts += 15 if rs > 15 else 11 if rs > 8 else 7 if rs > 3 else 3 if rs > 0 else 0
     vx = s["vol_x"] or 0
     pts += 8 if vx >= 2 else 5 if vx >= 1.3 else 2 if vx >= 0.8 else 0
+    if s["chg1"] * d < -4:
+        pts -= 15                                          # fell (or jumped) hard against the side last session
+    elif s["chg1"] * d > 1:
+        pts += 2
     r = s["rsi"] or 50
     if (d > 0 and r > 78) or (d < 0 and r < 22):
         pts -= 8                                           # stretched: bounce/pullback risk
@@ -546,6 +550,8 @@ def main():
     sess_day = today.isoformat() if live else nd[-1]["d"]
     if live and nd and nd[-1]["d"] == today.isoformat():
         nd = nd[:-1]                                       # daily trend from completed sessions only
+    if not live and now.weekday() < 5 and "09:15" <= now.strftime("%H:%M") <= "15:30":
+        out["phase"] = "market closed today (holiday or no data yet): plan for the next session"
     out["data"] = {"mode": "LIVE (today, ~1 minute delay)" if live else "LAST SESSION (not real-time)", "session": sess_day,
                    "last_completed_day": nd[-1]["d"]}
     try:
