@@ -472,10 +472,16 @@ def run(a, news_get=None):
     today = max((b[-1][0] for b in daily.values() if b), default=datetime.date.today().isoformat())
     run_day = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
     port = portfolio_update(picks, daily, today, run_day)
+    skills = None
+    try:                                                   # Invest + skills: checks on each pick and its own paper portfolio
+        from . import investskills
+        skills = investskills.live(picks, daily, today, run_day)
+    except Exception as e:  # noqa: BLE001
+        log("Invest + skills failed: %s" % e)
     doc = {"generated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "as_of": today, "stocks": n_rows,
            "passed_trend": n_cands, "fundamentals": "Upstox Company Fundamentals" if fstatus == "ok" or fstatus.startswith("partly") else fstatus,
            "fundamentals_status": fstatus,
-           "with_fundamentals": sum(1 for p in picks if p["fund_score"] is not None), "picks": picks,
+           "with_fundamentals": sum(1 for p in picks if p["fund_score"] is not None), "picks": picks, "skills": skills,
            "rules": {"hold": "1-3 months", "stop": "%g-%g%% below, from the daily ATR or the 50-day average" % (STOP_MIN, STOP_MAX),
                      "target": "%.1fx the risk" % TARGET_R, "review_after_sessions": HOLD_DAYS, "slots": SLOTS, "capital": CAPITAL}}
     with open(OUT, "w") as fh:

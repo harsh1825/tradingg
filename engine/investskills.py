@@ -298,3 +298,147 @@ def run(a):
         json.dump(doc, fh, separators=(",", ":"))
     log("Saved %s in %.0f min" % (OUT, (time.time() - t0) / 60))
     return 0
+
+
+# ---------------------------------------------------------------- live: checks on today's picks and a paper portfolio
+SPORT = os.path.join(DATA, "invest_skills_portfolio.json")
+ALL_SKILLS = {"filter": "mtf+nodiv", "entry": "fib", "exit": "hybrid", "stop": "structure", "sizing": "risk"}
+
+
+def live_opts():
+    """The tested choice if it beat today's rules on the unseen half; otherwise the fixed all-skills version, as a live trial."""
+    try:
+        v = json.load(open(OUT))["verdict"]
+        if v.get("better"):
+            return v["opts"], "tested: beat today's rules on the unseen half (%s%%/yr vs %s%%/yr)" % (v["h2_cagr"], v["base_h2_cagr"])
+        return dict(ALL_SKILLS), "live trial: the skills did not beat today's rules in the test (%s%%/yr vs %s%%/yr on the unseen half)" % (
+            v.get("all_skills_h2"), v["base_h2_cagr"])
+    except (OSError, ValueError, KeyError):
+        return dict(ALL_SKILLS), "live trial (the test has not finished)"
+
+
+def checks_for(bars, close, atr_):
+    k = skill_fields(bars)
+    a_ = atr_ or close * 0.02
+    sp = min(STOP_MAX, max(STOP_MIN, 100 * (1 - (k["low20"] - 0.5 * a_) / close)))
+    return {"weekly_up": k["weekly_up"], "monthly_up": k["monthly_up"], "bear_div": k["bear_div"],
+            "pullback_buy": round(k["fib382"], 2) if k["fib382"] and k["fib382"] < close * 0.99 else None,
+            "structure_stop": round(close * (1 - sp / 100), 2), "structure_stop_pct": round(sp, 1),
+            "trail": "breakeven at +1R, then the higher of the 10-day low and close - 3 ATR (%.0f)" % (3 * a_)}
+
+
+def live(picks, daily, today, run_day):
+    opts, status = live_opts()
+    for p in picks:
+        bars = daily.get(p["symbol"]) or []
+        if len(bars) >= 260:
+            p["skills"] = checks_for(bars, p["close"], (p.get("atr_pct") or 2) * p["close"] / 100)
+            k = p["skills"]
+            ok = True
+            if "mtf" in opts["filter"] and not (k["weekly_up"] and k["monthly_up"]):
+                ok = False
+            if "nodiv" in opts["filter"] and k["bear_div"]:
+                ok = False
+            p["skills"]["passes"] = ok
+    port = json.load(open(SPORT)) if os.path.exists(SPORT) else {"capital": CAPITAL, "cash": CAPITAL, "open": [], "closed": [], "since": run_day}
+    trailing = opts["exit"] in ("hybrid", "chandelier")
+    for pos in list(port["open"]):
+        bars = daily.get(pos["symbol"]) or []
+        if pos.get("pending"):
+            nb = [b for b in bars if b[0] > pos["signal_date"]]
+            fill = None
+            for i, b in enumerate(nb):
+                if pos.get("limit"):
+                    if b[3] <= pos["limit"]:
+                        fill = (b[0], min(b[1], pos["limit"]))
+                        break
+                    if i >= 19:
+                        break
+                else:
+                    if b[1] <= pos["buy_up_to"]:
+                        fill = (b[0], b[1])
+                    break
+            if not fill:
+                if (pos.get("limit") and len(nb) >= 20) or (not pos.get("limit") and nb):
+                    port["open"].remove(pos)
+                    port["cash"] += pos["alloc"]
+                    port.setdefault("skipped", []).append(dict(pos, why="pullback buy not filled in 20 sessions" if pos.get("limit") else "opened above the buy-up-to price"))
+                continue
+            qty = int(pos["alloc"] // fill[1])
+            if qty < 1:
+                port["open"].remove(pos)
+                port["cash"] += pos["alloc"]
+                continue
+            cost = qty * fill[1]
+            ch = charges(cost, 0)
+            port["cash"] += pos["alloc"] - cost - ch
+            stop = round(fill[1] * (1 - pos["stop_pct"] / 100), 2)
+            pos.update(pending=False, entry=round(fill[1], 2), entry_date=fill[0], qty=qty, buy_charges=round(ch, 2), stop=stop,
+                       R=round(fill[1] - stop, 2), target=round(fill[1] + TARGET_R * (fill[1] - stop), 2), hc=fill[1])
+        held = [x for x in bars if x[0] >= pos["entry_date"]]
+        exit_px = why = d = None
+        for i, x in enumerate(held):
+            if i > 0 and x[3] <= pos["stop"]:
+                exit_px, why, d = min(x[1], pos["stop"]), "stop", x[0]
+                break
+            if not trailing and x[2] >= pos["target"]:
+                exit_px, why, d = max(x[1], pos["target"]), "target", x[0]
+                break
+            if i >= (126 if trailing else HOLD_DAYS):
+                exit_px, why, d = x[4], "time", x[0]
+                break
+            if x[0] <= pos.get("trail_date", ""):
+                continue
+            pos["hc"] = max(pos.get("hc", pos["entry"]), x[4])
+            pos["trail_date"] = x[0]
+            if opts["exit"] == "chandelier":
+                pos["stop"] = round(max(pos["stop"], pos["hc"] - 3 * pos["atr"]), 2)
+            elif opts["exit"] == "hybrid":
+                if x[4] >= pos["entry"] + pos["R"]:
+                    pos["stop"] = max(pos["stop"], pos["entry"])
+                if pos["stop"] >= pos["entry"]:
+                    j = bars.index(x)
+                    low10 = min(y[3] for y in bars[max(0, j - 9):j + 1])
+                    pos["stop"] = round(max(pos["stop"], low10, x[4] - 3 * pos["atr"]), 2)
+        last = held[-1][4] if held else pos["entry"]
+        pos["now"] = round(last, 2)
+        pos["pnl"] = round(pos["qty"] * (last - pos["entry"]), 2)
+        if exit_px is not None:
+            sell = pos["qty"] * exit_px
+            ch = charges(0, sell)
+            port["cash"] += sell - ch
+            net = sell - ch - pos["qty"] * pos["entry"] - pos["buy_charges"]
+            port["open"].remove(pos)
+            port["closed"].append(dict(pos, exit=round(exit_px, 2), exit_date=d, reason=why, net=round(net, 2)))
+    held_syms = {p["symbol"] for p in port["open"]}
+    free = SLOTS - len(port["open"])
+    eq = port["cash"] + sum((p["qty"] * p.get("now", p["entry"]) if not p.get("pending") else p["alloc"]) for p in port["open"])
+    for p in picks:
+        if free <= 0:
+            break
+        k = p.get("skills")
+        if not k or not k.get("passes") or p["symbol"] in held_syms or p.get("skip_today"):
+            continue
+        stop_pct = k["structure_stop_pct"] if opts["stop"] == "structure" else p["plan"]["stop_pct"]
+        alloc = min(port["cash"], eq / SLOTS)
+        if opts["sizing"] == "risk":
+            alloc = min(alloc, 0.02 * eq / (stop_pct / 100))
+        if alloc < p["close"]:
+            continue
+        port["cash"] -= alloc
+        sig = max(p["as_of"], run_day or p["as_of"])
+        pos = {"symbol": p["symbol"], "name": p["name"], "signal_date": sig, "entry_date": sig, "pending": True, "alloc": round(alloc, 2),
+               "buy_up_to": p["plan"]["buy_up_to"], "stop_pct": stop_pct, "atr": round((p.get("atr_pct") or 2) * p["close"] / 100, 2),
+               "qty": 0, "entry": p["close"], "stop": round(p["close"] * (1 - stop_pct / 100), 2), "target": None}
+        if opts["entry"] == "fib" and k.get("pullback_buy"):
+            pos["limit"] = k["pullback_buy"]
+        port["open"].append(pos)
+        held_syms.add(p["symbol"])
+        free -= 1
+    value = port["cash"] + sum((p["qty"] * p.get("now", p["entry"]) if not p.get("pending") else p["alloc"]) for p in port["open"])
+    port.update(value=round(value, 2), return_pct=round(100 * (value / port["capital"] - 1), 2), updated=today, opts=opts, status=status)
+    with open(SPORT, "w") as fh:
+        json.dump(port, fh, separators=(",", ":"))
+    return {"opts": opts, "status": status, "names": {k: v for k, v in (("filter", opts["filter"]), ("entry", opts["entry"]), ("exit", opts["exit"]),
+            ("stop", opts["stop"]), ("sizing", opts["sizing"]))}, "portfolio": {k: port[k] for k in ("capital", "cash", "value", "return_pct", "since", "updated")},
+            "open": port["open"], "closed": port["closed"][-10:]}
