@@ -414,7 +414,10 @@ def main(argv=None):
     ap.add_argument("--fresh", action="store_true", help="ignore the cached history")
     ap.add_argument("--skip-scanner", action="store_true")
     ap.add_argument("--until", default="15:20", help="live: stop at this IST time")
+    ap.add_argument("--dry", action="store_true", help="live: run the loop but write nothing")
     a = ap.parse_args(argv)
+    if getattr(a, "dry", False):
+        os.environ["TRADINGG_DRY"] = "1"
     if a.mode in ("evening", "daily"):
         return run_evening(a)
     if a.mode == "morning":

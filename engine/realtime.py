@@ -727,7 +727,7 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
                 L.write_live(doc)
             except Exception as e:  # noqa: BLE001
                 L.log("Forward test scoring failed: %s" % e)
-        if n >= until or n.time() >= datetime.time(15, 20):
+        if n >= until or (n.time() >= datetime.time(15, 20) and not os.environ.get("TRADINGG_DRY")):
             break
         t0 = time.time()
         nt = L.now_ist().time()

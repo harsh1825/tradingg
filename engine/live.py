@@ -91,6 +91,9 @@ def read_file(name):
 
 
 def write_file(name, obj, sha, message):
+    if os.environ.get("TRADINGG_DRY"):                      # dry run: show what would be written, write nothing
+        log("DRY write_file %s (%d bytes)" % (name, len(json.dumps(obj, default=str))))
+        return sha
     """Save a JSON file on the live branch; returns its new sha."""
     text = json.dumps(obj, separators=(",", ":"))
     if not (REPO and TOKEN):
@@ -117,6 +120,14 @@ def write_live(doc):
         autosim.attach(doc, sys.modules[__name__])        # the auto-trader books the tested pick and adds its summary
     except Exception as e:  # noqa: BLE001
         log("Auto-trader failed: %s" % e)
+    if os.environ.get("TRADINGG_DRY"):
+        e = doc.get("edge") or {}
+        log("DRY write_live: keys %s | edge %s %s best=%s | league lanes %s | opt %s | auto %s" % (
+            sorted(doc)[:30], e.get("verdict"), e.get("phase"), (e.get("best") or {}).get("symbol") or (e.get("best") or {}).get("instrument"),
+            [x["key"] for x in (doc.get("league") or {}).get("lanes", [])], ((doc.get("opt") or {}).get("now") or {}).get("state"),
+            bool(doc.get("auto"))))
+        log("DRY edge watch: %s" % [(w["symbol"], w["side"], w["trigger"]) for w in e.get("watch") or []])
+        return
     text = json.dumps(doc, separators=(",", ":"))
     if not (REPO and TOKEN):
         os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)
@@ -376,6 +387,9 @@ def fetch_nifty_today(today):
 def run(a):
     today = now_ist().date()
     ok, why = entry.trading_day(today)
+    if not ok and os.environ.get("TRADINGG_DRY"):
+        log("DRY run on a non-trading day (%s): running the loop anyway, writing nothing" % why)
+        ok = True
     if not ok:
         log("No market today (%s)" % why)
         open(".nomarket", "w").write(why)                  # the workflow then stops its daily relay
