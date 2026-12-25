@@ -608,7 +608,7 @@ function liveTab(){const d=L.doc;
   const board=G?`<div class="card"><h3>Strategies</h3><table class="num" style="width:100%;table-layout:fixed"><tr><th style="text-align:left;width:50%"></th><th>Today</th><th>Total</th></tr>
     ${G.lanes.map(x=>`<tr><td style="text-align:left;white-space:normal"><b style="font-size:13px">${esc(x.name)}</b><div class="note">${x.n} trades${x.n?`, ${Math.round(100*x.wins/x.n)}% won`:""}</div></td><td class="${cls(x.today)}">${x.today?sgn(x.today):"–"}</td><td class="${cls(x.net)}"><b>${x.n?sgn(x.net):"–"}</b></td></tr>`).join("")}</table>
     <details style="margin-top:8px"><summary class="note">What each strategy does</summary>${G.lanes.map(x=>`<div class="note" style="margin-top:6px"><b>${esc(x.name)}:</b> ${esc(x.about)}</div>`).join("")}<div class="note" style="margin-top:6px">Closed trades only in these totals. Since ${esc(fmtDay(G.started))}.</div></details></div>`:"";
-  return `<div class="card"><div class="row"><h3 style="margin:0">Skills trading · ${esc(fmtDay(d?d.date:today))}</h3><span class="tag ${run?"ok":""}">${run?"live":"closed"}</span></div>
+  return edgeCard(d)+`<div class="card"><div class="row"><h3 style="margin:0">Skills trading · ${esc(fmtDay(d?d.date:today))}</h3><span class="tag ${run?"ok":""}">${run?"live":"closed"}</span></div>
     <div class="note" style="margin-top:4px">${d?`${d.stocks||""} stocks checked every minute${d.updated_at?` · updated ${esc(d.updated_at)}`:""}`:""}. New trades 9:30–1:30, all out by 3:10. Your Simulator wallet takes every trade.</div>
     <div class="big num ${cls(tot)}" style="margin-top:8px">${wl.length?sgn(tot):"₹0"}</div><div class="note">${wl.length?`today · ${opn.length} open, ${cls_.length} closed`:"No trades yet today"}</div></div>
    ${opn.length?`<div class="card"><h3>Open now</h3>${opn.map(row).join("")}</div>`:""}
@@ -645,6 +645,24 @@ function liveOld(){const d=L.doc,a=String(S.amount),test=S.ltest;
    ${act.length?`<h3 class="sec">Running (too late to enter)</h3>${act.map(liveCard).join("")}`:""}
    ${done.length?`<h3 class="sec">Closed today</h3>${done.slice().reverse().map(liveCard).join("")}`:""}
    ${skip.length?`<div class="card"><h3>Skipped</h3><div class="note">${skip.map(t=>esc(sym(t.symbol))+" "+t.side).join(", ")}: the price ran past the entry zone before the next bar.</div></div>`:""}`+liveTest()+livePast()}
+function edgeCard(d){const E=d&&d.edge;if(!E)return"";const M=E.market||{},b=E.best,V=E.verdict;
+  const col=V==="TRADE"?"var(--green)":V==="WATCH"?"var(--amber,#f5a524)":"var(--line)";
+  const nm=x=>x.instrument==="stock"?`${side(x.side)} <b>${esc(sym(x.symbol))}</b>`:`<b>NIFTY ${x.dir>0?"CE":"PE"}</b> <span class="note">(option, weekly ATM)</span>`;
+  const lv=x=>`<div class="note">${x.instrument==="stock"?"Entry ₹":"Nifty "}${x.entry} · stop ${x.stop} · T1 ${x.t1} · T2 ${x.t2} · T3 ${x.t3}</div>`;
+  const pts=x=>Object.entries(x.points||{}).map(([k,v])=>`${esc(k)} ${v}`).join(" · ");
+  const mk=`Nifty ${M.nifty??"…"} <span class="${cls(M.nifty_bias)}">(${M.nifty_bias>0?"+":""}${M.nifty_bias??""})</span> · Bank Nifty ${M.banknifty??"…"} <span class="${cls(M.banknifty_bias)}">(${M.banknifty_bias>0?"+":""}${M.banknifty_bias??""})</span> · VIX ${M.vix??"…"}${M.breadth_up!=null?` · ${M.breadth_up}% stocks up`:""}`;
+  const ch=M.pcr!=null?`Option chain ${esc(M.expiry||"")}: PCR ${M.pcr} · max pain ${M.max_pain} · call wall ${M.call_wall} · put wall ${M.put_wall}${M.oi_read?` · ${esc(M.oi_read)}`:""}${M.futures?` · futures ${esc(M.futures)}`:""}`:"";
+  let body="";
+  if(E.data!=="live"){body=`<div style="font-size:22px;font-weight:700;margin-top:6px">WAIT</div><div class="note">${esc(E.phase)}. Data from the last session.${E.loading?" Loading stock history…":""}</div>
+    ${(E.watch||[]).length?`<div style="margin-top:8px"><b style="font-size:13px">Watch at the open</b>${E.watch.map(w=>`<div class="note" style="margin-top:4px">${side(w.side)} <b>${esc(sym(w.symbol))}</b> if a 5-min candle closes ${w.side==="buy"?"above":"below"} ₹${w.trigger} with volume</div>`).join("")}</div>`:""}`}
+  else if(b&&V!=="WAIT"){body=`<div class="row" style="margin-top:6px"><span style="font-size:18px">${nm(b)}</span><b class="num">${b.score}/100</b></div>${lv(b)}
+    <div class="note" style="margin-top:4px">${V==="TRADE"?`✓ ${esc(b.trigger_txt)}${E.taken?` · <b>${esc(E.taken)}</b>`:""}`:`Waiting: ${esc(b.trigger_txt)} (trades at ${E.need}+)`}</div>
+    <details style="margin-top:6px"><summary class="note">Why · score breakdown</summary><div class="note" style="margin-top:4px">${esc(pts(b))}</div>${(b.why||[]).map(w=>`<div class="note">${esc(w)}</div>`).join("")}${(b.gates||[]).length?`<div class="note neg">${b.gates.map(esc).join("; ")}</div>`:""}
+    ${(E.runners||[]).map((r,i)=>`<div class="note" style="margin-top:6px">${i+2}. ${r.instrument==="stock"?esc(sym(r.symbol))+" "+(r.side==="buy"?"buy":"short"):"NIFTY "+(r.dir>0?"CE":"PE")} · ${r.score}/100${(r.gates||[]).length?" · "+esc(r.gates[0]):""}</div>`).join("")}</details>`}
+  else{const g=b&&b.gates&&b.gates[0];body=`<div style="font-size:22px;font-weight:700;margin-top:6px">WAIT</div><div class="note">${b?`Best: ${b.instrument==="stock"?esc(sym(b.symbol)):"NIFTY "+(b.dir>0?"CE":"PE")} at ${b.score}/100${g?" · "+esc(g):""}`:"No setup passes the hard rules right now."}</div>
+    ${(E.runners||[]).length?`<details style="margin-top:6px"><summary class="note">Closest setups</summary>${E.runners.map(r=>`<div class="note" style="margin-top:4px">${r.instrument==="stock"?esc(sym(r.symbol))+" "+(r.side==="buy"?"buy":"short"):"NIFTY "+(r.dir>0?"CE":"PE")} · ${r.score}/100${(r.gates||[]).length?" · "+esc(r.gates[0]):""}</div>`).join("")}</details>`:""}`}
+  return `<div class="card" style="border-left:4px solid ${col}"><div class="row"><h3 style="margin:0">Best trade now</h3><span class="note">${esc(E.time)} · <span class="tag ${V==="TRADE"?"ok":""}">${V}</span></span></div>${body}
+   <div class="note" style="margin-top:8px">${mk}</div>${ch?`<div class="note">${ch}</div>`:""}</div>`}
 function leagueCard(){const G=L.doc&&L.doc.league;if(!G)return"";const ls=G.lanes.slice().sort((a,b)=>b.net-a.net);
   return `<h3 class="sec">Strategy league · live since ${esc(fmtDay(G.started))}</h3><div class="card"><div class="note">Six intraday ideas trading side by side on today's real prices, dummy ₹${(G.amount/1000)}k a trade, Groww charges. Judged on what they make from now on, not on the past. Tap a row to see its trades.</div>
   <table class="num" style="margin-top:8px;width:100%;table-layout:fixed"><tr><th style="text-align:left;width:46%">Strategy</th><th>Today</th><th>Total</th><th>Trades</th></tr></table>

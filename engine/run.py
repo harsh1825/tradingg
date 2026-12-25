@@ -403,7 +403,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "brief", "edgescan", "signaltest", "classictest", "obtest", "investlab"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "brief", "edgescan", "edgetest", "signaltest", "classictest", "obtest", "investlab"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -438,10 +438,13 @@ def main(argv=None):
     if a.mode == "tokencheck":
         from . import tokencheck
         return tokencheck.run(a)
+    if a.mode == "edgetest":
+        from . import edgetest
+        return edgetest.run(a)
     if a.mode == "edgescan":
         import subprocess
         import sys as _s
-        r = subprocess.run([_s.executable, "tools/edge_scan.py", "--out", "data/edge.json"] + (a.args.split() if getattr(a, "args", None) else []))
+        r = subprocess.run([_s.executable, "engine/edge_scan.py", "--out", "data/edge.json"] + (a.args.split() if getattr(a, "args", None) else []))
         print("EDGE_JSON_START")
         print(open("data/edge.json").read() if os.path.exists("data/edge.json") else "{}")
         print("EDGE_JSON_END")

@@ -400,6 +400,21 @@ def chain_score(ch, spot):
     return round(max(-1, min(1, s)), 2), why
 
 
+def bias_of(D, W, I, ch, spot):
+    """-100 (strongly bearish) .. +100 (strongly bullish) from weekly, daily, VWAP, 5/15-minute and the chain."""
+    cs, cwhy = chain_score(ch, spot)
+    comp = {"weekly": tf_score(W), "daily": tf_score(D)}
+    if I:
+        comp["vwap"] = 1 if I["above_vwap"] else -1 if I["above_vwap"] is False else 0
+        comp["m5"] = (I["m5"]["supertrend"] + (1 if I["m5"]["ema9_over_21"] else -1)) / 2
+        comp["m15"] = 1 if I["m15"]["structure"] == "higher highs/lows" else -1 if I["m15"]["structure"] == "lower highs/lows" else 0
+    comp["chain"] = cs
+    wts = {"weekly": 10, "daily": 15, "vwap": 20, "m5": 15, "m15": 15, "chain": 25}
+    tot = sum(wts[k] for k in comp)
+    return {"score": round(100 * sum(wts[k] * v for k, v in comp.items()) / tot, 1), "components": comp, "chain_reasons": cwhy,
+            "note": "-100 strongly bearish .. +100 strongly bullish; |score| < 35 means no clear edge"}
+
+
 # ---------------------------------------------------------------- stocks
 def universe(name):
     for h in LIST_HOSTS:
@@ -586,17 +601,7 @@ def main():
         else:
             out["notes"].append("No UPSTOX_TOKEN: option chain skipped (judge options from price only, or skip options).")
         blk["chain"] = ch
-        cs, cwhy = chain_score(ch, spot)
-        comp = {"weekly": tf_score(W), "daily": tf_score(D)}
-        if I:
-            comp["vwap"] = 1 if I["above_vwap"] else -1 if I["above_vwap"] is False else 0
-            comp["m5"] = (I["m5"]["supertrend"] + (1 if I["m5"]["ema9_over_21"] else -1)) / 2
-            comp["m15"] = 1 if I["m15"]["structure"] == "higher highs/lows" else -1 if I["m15"]["structure"] == "lower highs/lows" else 0
-        comp["chain"] = cs
-        wts = {"weekly": 10, "daily": 15, "vwap": 20, "m5": 15, "m15": 15, "chain": 25}
-        tot = sum(wts[k] for k in comp)
-        blk["bias"] = {"score": round(100 * sum(wts[k] * v for k, v in comp.items()) / tot, 1), "components": comp, "chain_reasons": cwhy,
-                       "note": "-100 strongly bearish .. +100 strongly bullish; |score| < 35 means no clear edge"}
+        blk["bias"] = bias_of(D, W, I, ch, spot)
         out[name] = blk
     vb = daily(IDX["VIX"], 120)
     out["VIX"] = {"last": vb[-1]["c"] if vb else None, "prev": vb[-2]["c"] if len(vb) > 1 else None,

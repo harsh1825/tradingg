@@ -765,6 +765,12 @@ def run(doc, syms, info, prev, prm, until, L, sipstats=None):
             except Exception as e:  # noqa: BLE001 - the board is extra
                 L.log("Market board failed: %s" % e)
             last_board = t0
+        if sipstats:                                                    # Edge system (engine/edge.py): the combined skill, every minute
+            try:
+                from . import edge
+                changed |= bool(edge.step(doc, L, bars5, last, sipstats, set(fut), today, syms))
+            except Exception as e:  # noqa: BLE001 - never stops the finder
+                L.log("Edge: %s" % e)
         try:                                                            # Nifty options auto-trader (engine/optsim.py)
             from . import optsim
             changed |= bool(optsim.tick(doc, L, L.now_ist(), today))

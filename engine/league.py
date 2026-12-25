@@ -27,6 +27,7 @@ STEP = 300
 LANES = [
     ("orb", "Opening-range breakout", "india-scanner + india-entry + india-exit: buys when a 1-minute candle closes above the 9:15-9:30 high on 1.5× the range's volume; stop at the range middle, 2R target, breakeven after 1R, out by 3:00 (F&O) / 3:10. Max 3 a day."),
     ("orb_tm", "ORB + Time Machine", "The same breakout, taken only when india-timemachine's replay of that stock's last 40 sessions gives +0.1R or more after charges."),
+    ("edge", "Edge system", "india-intraday-edge: every candidate scored out of 100 (market alignment, timeframes, candle-close trigger, momentum, option chain, risk geometry, time machine odds) after hard gates; trades only 70+ (75+ at midday), max 2 a day; stop at the range middle or VWAP, 2R target, breakeven at 1R."),
     ("orb_full", "Skills' full flow", "india-scanner's pre-market list (20-day breakout, bull flag, reclaimed 20-day average, oversold bounce) → india-news (no bad headline today) → the breakout entry → india-exit."),
 ]
 ST = {"led": None, "sha": None, "saved": None, "news": {}, "min_from": None, "seen": {}}
@@ -144,7 +145,7 @@ def ledger(L, today):
         ST["led"], ST["sha"] = (got or {"started": today, "trades": [], "open": [], "last_w": 0, "day": today}), sha
         ST["saved"] = repr(ST["led"])
     led = ST["led"]
-    led["open"] = [p for p in led["open"] if p["lane"] in ("orb", "orb_tm", "orb_full")]
+    led["open"] = [p for p in led["open"] if p["lane"] in ("orb", "orb_tm", "orb_full", "edge")]
     if led.get("day") != today:
         led.update(day=today, last_w=0)
         led["open"] = [p for p in led["open"] if False]
@@ -361,7 +362,7 @@ def attach(doc, td):
 
 def wallet_view(led, td):
     """Strategies 3, 4 and 5 merged for your wallet: one position per stock (their entries and exits are the same)."""
-    keep = {"orb", "orb_tm", "orb_full"}
+    keep = {"orb", "orb_tm", "orb_full", "edge"}
     names = {k: n for k, n, _ in LANES}
     merged = {}
     for x in [dict(t, _open=False) for t in led["trades"]] + [dict(p, _open=True) for p in led["open"]]:

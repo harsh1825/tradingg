@@ -560,6 +560,17 @@ def tick(doc, L, now_ist, today):
     if new_min and nb:
         res = judge(nb, fb, fut, vix, now_ist, today)
         dirn, plan, checks = res[0], res[1], res[2]
+        # entries come from the Edge system (engine/edge.py): its Nifty CE/PE call at 70+ out of 100
+        sig = doc.get("edge_option_signal")
+        dirn, plan = 0, None
+        used = ST.setdefault("used", set())
+        if sig and sig["id"] not in used and time.time() - sig["ts"] < 150:
+            dirn = sig["dir"]
+            plan = {"dir": dirn, "entry_nifty": round(nb[-1]["c"], 1), "stop": sig["stop"], "target": sig["target"], "R": sig["R"],
+                    "how": sig["how"], "tm": sig.get("tm")}
+        ed = doc.get("edge") or {}
+        checks.insert(0, {"skill": "Edge system", "ok": True if dirn else None,
+                          "text": ("%s: %s" % (ed.get("verdict"), (ed.get("best") or {}).get("trigger_txt") or "")) if ed else "starting"})
         agree = res[3] if len(res) > 3 else 0
         today_tr = [x for x in led["trades"] if x["date"] == td]
         day_net = sum(x["net"] for x in today_tr)
@@ -602,6 +613,7 @@ def tick(doc, L, now_ist, today):
         checks.append({"skill": "india-budget", "ok": (bool(opt and opt.get("px")) and risk_ok) if plan else None, "text": budget_txt or "sizes one lot when a signal comes"})
         state = "watching"
         if dirn and risk_ok and opt and opt.get("px") and not pos:
+            used.add(sig["id"])
             entry = round(opt["px"] + ST["slip"], 2)
             pos = {"id": "opt-%s-%s" % (td, now_ist.strftime("%H%M")), "key": opt["key"], "name": opt["name"], "side": "CE" if dirn > 0 else "PE",
                    "dir": dirn, "qty": opt["lot"], "entry": entry, "now": opt["px"], "entry_time": now_ist.strftime("%H:%M"), "entry_t": nb[-1]["t"] + 60,
@@ -616,8 +628,8 @@ def tick(doc, L, now_ist, today):
             state = "in a trade"
         elif dirn and not risk_ok:
             state = "signal blocked by risk/budget"
-        elif plan:
-            state = "signal, but not enough checks agree (%d of 6, needs 4) or the time machine said no" % agree
+        elif ed:
+            state = "Edge system: %s" % ed.get("verdict", "WAIT")
         ST["checks"] = {"time": now_ist.strftime("%H:%M"), "state": state, "nifty": nb[-1]["c"], "checks": checks}
         changed = True
     save(L, td)
@@ -641,7 +653,7 @@ def attach(doc, today):
                   "n": len(tr), "wins": sum(1 for x in tr if x["net"] > 0), "now": ST.get("checks"), "rules": RISK_TEXT}
 
 
-RISK_TEXT = ("Every completed 1-minute Nifty candle is read. It buys 1 lot (65) of the weekly at-the-money call (or put) only when "
+RISK_TEXT = ("Entries come from the Edge system: a Nifty CE/PE scored 70+ out of 100 (see the Live tab). The skill checks below still run every minute. Before the Edge system, it bought 1 lot (65) of the weekly at-the-money call (or put) only when "
              "india-entry fires (a close beyond the 9:15-9:30 range, or a pullback that holds), with futures volume, at least 4 of 6 "
              "chart checks agreeing (daily bias from india-scanner, candle pattern, VWAP, EMA 9/21, 5-minute SuperTrend, RSI), no strong "
              "headline against it (india-news), the 60-session replay positive (india-timemachine), and inside india-risk / india-budget "
