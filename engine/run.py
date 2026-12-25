@@ -403,7 +403,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "brief", "edgescan", "edgetest", "signaltest", "classictest", "obtest", "investlab"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "brief", "edgescan", "edgetest", "signaltest", "classictest", "obtest", "investlab", "investskills"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -426,6 +426,9 @@ def main(argv=None):
     if a.mode == "news":
         stock_news(market.universe(log)[0], P.next_session(today_ist()) if entry.to_eastern(entry.utc_now()).time() >= datetime.time(15, 30) else today_ist())
         return 0
+    if a.mode == "investskills":
+        from . import investskills
+        return investskills.run(a)
     if a.mode == "investlab":
         from . import longterm
         return longterm.lab(a)
