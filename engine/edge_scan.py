@@ -429,8 +429,10 @@ def universe(name):
     return []
 
 
-def stock_daily(u, nifty_c):
+def stock_daily(u, nifty_c, before=None):
     b = daily("NSE_EQ|" + u["isin"], 420)
+    if before:
+        b = [x for x in b if x["d"] < before]              # completed sessions only
     if len(b) < 60:
         return None
     c = [x["c"] for x in b]

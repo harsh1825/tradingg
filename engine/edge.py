@@ -57,16 +57,18 @@ def setup(L, today, syms):
             if not isin:
                 return s, None
             try:
-                r = E.stock_daily({"sym": s.replace(".NS", ""), "isin": isin, "sector": ""}, nifty_c)
-                if r and r["last_day"] >= today.isoformat():          # drop today's partial candle
-                    r = None
-                return s, r
+                return s, E.stock_daily({"sym": s.replace(".NS", ""), "isin": isin, "sector": ""}, nifty_c, before=today.isoformat())
             except Exception:  # noqa: BLE001
                 return s, None
         with cf.ThreadPoolExecutor(2) as ex:
             for s, r in ex.map(one, syms):
                 if r:
                     ST["stock"][s] = r
+        for s in [s for s in syms if s not in ST["stock"]]:     # second pass, one at a time, for any that failed
+            time.sleep(0.3)
+            s, r = one(s)
+            if r:
+                ST["stock"][s] = r
         ST["loading"] = False
         log(L, "stock dailies ready: %d" % len(ST["stock"]))
     ST["stock"], ST["loading"] = {}, True
@@ -341,6 +343,9 @@ def step(doc, L, bars5, last, sipstats, cas, today, syms):
     for name in ("NIFTY", "BANKNIFTY"):
         try:
             v = index_view(name, today, live)
+            if live and name == "NIFTY" and (not v or not v["intraday"]):
+                live = False                               # no candles for today (holiday, or the feed is late)
+                v = index_view(name, today, False)
             if v:
                 views[name] = v
         except Exception as e:  # noqa: BLE001

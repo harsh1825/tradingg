@@ -36,7 +36,7 @@ def run(a):
     last_day = datetime.date.fromisoformat(nd[-1]["d"])
     print("last session", last_day, "stocks", len(syms))
     sip = live.sip_stats(syms, cache, last_day)
-    edge.setup(FakeL, last_day, syms)
+    edge.setup(FakeL, last_day + datetime.timedelta(days=1), syms)   # completed sessions up to the last one
     while edge.ST["loading"]:
         time.sleep(3)
     print("stock dailies", len(edge.ST["stock"]))
