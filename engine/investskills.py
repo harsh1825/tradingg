@@ -321,14 +321,15 @@ def live_opts():
         return dict(LIVE_TRIAL), "live trial (the test has not finished)"
 
 
-def checks_for(bars, close, atr_):
+def checks_for(bars, close, atr_, opts=None):
     k = skill_fields(bars)
     a_ = atr_ or close * 0.02
     sp = min(STOP_MAX, max(STOP_MIN, 100 * (1 - (k["low20"] - 0.5 * a_) / close)))
     return {"weekly_up": k["weekly_up"], "monthly_up": k["monthly_up"], "bear_div": k["bear_div"],
             "pullback_buy": round(k["fib382"], 2) if k["fib382"] and k["fib382"] < close * 0.99 else None,
             "structure_stop": round(close * (1 - sp / 100), 2), "structure_stop_pct": round(sp, 1),
-            "trail": "breakeven at +1R, then the higher of the 10-day low and close - 3 ATR (%.0f)" % (3 * a_)}
+            "trail": ("the stop follows the highest close minus 3 ATR (about ₹%.0f below it), up to 6 months" % (3 * a_)) if (opts or {}).get("exit") == "chandelier"
+            else "breakeven at +1R, then the higher of the 10-day low and close - 3 ATR (%.0f)" % (3 * a_)}
 
 
 def live(picks, daily, today, run_day):
@@ -336,7 +337,7 @@ def live(picks, daily, today, run_day):
     for p in picks:
         bars = daily.get(p["symbol"]) or []
         if len(bars) >= 260:
-            p["skills"] = checks_for(bars, p["close"], (p.get("atr_pct") or 2) * p["close"] / 100)
+            p["skills"] = checks_for(bars, p["close"], (p.get("atr_pct") or 2) * p["close"] / 100, opts)
             k = p["skills"]
             ok = True
             if "mtf" in opts["filter"] and not (k["weekly_up"] and k["monthly_up"]):
