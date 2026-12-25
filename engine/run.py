@@ -403,7 +403,7 @@ def run_probe():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Tradingg")
-    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "signaltest", "classictest", "obtest", "investlab"])
+    ap.add_argument("mode", choices=["evening", "daily", "morning", "backfill", "rebuild", "probe", "research", "news", "livetest", "live", "longterm", "longtest", "siptest", "tokencheck", "boardtest", "fnocheck", "optprobe", "fnotest", "brief", "signaltest", "classictest", "obtest", "investlab"])
     ap.add_argument("--date")
     ap.add_argument("--days", type=int)
     ap.add_argument("--replays", type=int, default=config.REPLAYS)
@@ -438,6 +438,9 @@ def main(argv=None):
     if a.mode == "tokencheck":
         from . import tokencheck
         return tokencheck.run(a)
+    if a.mode == "brief":
+        from . import brief
+        return brief.run(a)
     if a.mode == "fnotest":
         from . import fnotest
         return fnotest.run(a)
