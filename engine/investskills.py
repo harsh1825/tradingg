@@ -303,6 +303,7 @@ def run(a):
 # ---------------------------------------------------------------- live: checks on today's picks and a paper portfolio
 SPORT = os.path.join(DATA, "invest_skills_portfolio.json")
 ALL_SKILLS = {"filter": "mtf+nodiv", "entry": "fib", "exit": "hybrid", "stop": "structure", "sizing": "risk"}
+LIVE_TRIAL = {"filter": "none", "entry": "open", "exit": "chandelier", "stop": "plan", "sizing": "equal"}
 
 
 def live_opts():
@@ -311,10 +312,13 @@ def live_opts():
         v = json.load(open(OUT))["verdict"]
         if v.get("better"):
             return v["opts"], "tested: beat today's rules on the unseen half (%s%%/yr vs %s%%/yr)" % (v["h2_cagr"], v["base_h2_cagr"])
-        return dict(ALL_SKILLS), "live trial: the skills did not beat today's rules in the test (%s%%/yr vs %s%%/yr on the unseen half)" % (
-            v.get("all_skills_h2"), v["base_h2_cagr"])
+        ch = next((x for x in json.load(open(OUT))["tried"] if x["opts"].get("exit") == "chandelier" and x["opts"].get("filter") == "none"), None)
+        return dict(LIVE_TRIAL), ("live trial, not a tested improvement: the skills did not beat today's rules when chosen honestly. The chandelier "
+                                  "exit is the one idea that did better on the unseen half%s, so it is the one tracked live." % (
+                                      " (%s%%/yr vs %s%%/yr; it was worse on the first half: %s%% vs %s%%)" % (
+                                          ch["h2"]["cagr"], v["base_h2_cagr"], ch["h1"]["cagr"], next(x for x in json.load(open(OUT))["tried"] if x["label"] == "today's rules")["h1"]["cagr"]) if ch else ""))
     except (OSError, ValueError, KeyError):
-        return dict(ALL_SKILLS), "live trial (the test has not finished)"
+        return dict(LIVE_TRIAL), "live trial (the test has not finished)"
 
 
 def checks_for(bars, close, atr_):
