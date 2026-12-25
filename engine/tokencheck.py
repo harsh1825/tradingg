@@ -17,6 +17,17 @@ def run(a=None):
         print("UPSTOX_TOKEN is not set in GitHub secrets")
         return 1
     print("Token present (%d characters)" % len(TOKEN))
+    try:                                                   # when it expires (from the token's own payload; the token is never printed)
+        import base64
+        import datetime
+        part = TOKEN.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode())
+        if claims.get("exp"):
+            ist = datetime.datetime.utcfromtimestamp(claims["exp"]) + datetime.timedelta(hours=5, minutes=30)
+            print("EXPIRES %s IST" % ist.strftime("%a %d %b %Y %H:%M"))
+        print("Token type hints: %s" % ", ".join("%s=%s" % (k, claims[k]) for k in ("isExtended", "isPlusPlan", "iat") if k in claims))
+    except Exception:  # noqa: BLE001
+        print("EXPIRES unknown (not a readable token)")
     for name, path in TESTS:
         req = urllib.request.Request("https://api.upstox.com" + path, headers={
             "Accept": "application/json", "Authorization": "Bearer " + TOKEN, "User-Agent": "tradingg"})
